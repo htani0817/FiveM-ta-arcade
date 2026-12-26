@@ -8,10 +8,11 @@
   const PREVIEW = Q.has('preview') && Q.has('pusher');
   const $ = (id) => document.getElementById(id);
   const fmt = (n) => Math.floor(n || 0).toLocaleString('en-US');
-  const HOLD_MAX = 10;
+  const HOLD_MAX = 5;
 
   const S = { open: false, info: null, view: null, price: 50000, panel: false, plus: 0, uiScale: 1 };
   const hud = $('pusherHud');
+  const pips = Array.from({ length: HOLD_MAX }, () => $('puHold').appendChild(document.createElement('i')));
 
   function post(name, data = {}) {
     if (PREVIEW) return Promise.resolve({ ok: true });
@@ -77,9 +78,10 @@
 
   const lastAt = {};
   const SFX = {
-    insert: () => { noise(1800, 0.8, 0.05, 0.10); coin(2600, 0.16, 0.05, 0.03); },
-    peg: () => coin(3900, 0.07, 0.022),
-    gate: () => { partial(1318, 0.16, 0.07); partial(1976, 0.22, 0.06, 0.07); },
+    throw: () => { coin(3300, 0.10, 0.030); noise(1500, 0.7, 0.11, 0.045, 0.02); },
+    wall: () => { coin(3500, 0.10, 0.035); noise(700, 1, 0.04, 0.05); },
+    // 玉が手前に落ちた: 重い玉が転がり込む音と、数えた知らせ
+    ball: () => { noise(210, 1.1, 0.16, 0.20, 0.2); partial(150, 0.14, 0.14, 0.22, 'triangle'); partial(1318, 0.18, 0.08, 0.34); partial(1976, 0.26, 0.07, 0.42); },
     land: () => { coin(2300, 0.20, 0.05); noise(420, 1, 0.05, 0.06); },
     front: () => { coin(2050, 0.30, 0.10, 0.22); coin(2400, 0.18, 0.05, 0.31); noise(300, 0.8, 0.07, 0.10, 0.22); },
     side: () => { noise(240, 0.9, 0.10, 0.10, 0.2); coin(1500, 0.10, 0.025, 0.2); },
@@ -129,7 +131,7 @@
   function showWin(kind) {
     const el = $('puWin');
     el.className = 'win ' + kind;
-    el.textContent = kind === 'jackpot' ? 'JACKPOT' : kind === 'mid' ? 'BIG WIN' : 'WIN';
+    el.textContent = kind === 'jackpot' ? 'ジャックポット' : kind === 'mid' ? '中当たり' : '小当たり';
     clearTimeout(winTimer);
     winTimer = setTimeout(() => el.classList.add('hidden'), kind === 'jackpot' ? 6000 : 2200);
   }
@@ -153,7 +155,8 @@
     if (!v) return;
     S.view = v;
     $('puPool').textContent = fmt(v.pool);
-    $('puHold').innerHTML = Array.from({ length: HOLD_MAX }, (_, i) => `<i class="${i < v.hold ? 'on' : ''}"></i>`).join('');
+    $('puNeed').textContent = v.need ? `あと ${v.need} 個` : '—';
+    pips.forEach((el, i) => el.classList.toggle('on', i < v.hold));
     renderPanel();
   }
 
@@ -168,10 +171,10 @@
     S.plus = 0;
     $('puPlus').classList.remove('on');
     $('puWin').classList.add('hidden');
-    $('puPrice').textContent = `COINS  ¥${fmt(S.price)} EACH`;
+    $('puPrice').textContent = `持ちコイン（1枚 ¥${fmt(S.price)}）`;
     setAuto(false);
     scale();
-    applyView(d.view || { hold: 0, pool: 0 });
+    applyView(d.view || { hold: 0, need: 0, pool: 0 });
     applyInfo(d.info);
     hud.classList.remove('hidden');
   }
@@ -193,7 +196,7 @@
   }
 
   // ---- データ（台の前で見る） ----
-  const KIND = { jackpot: 'JACKPOT', mid: 'BIG WIN' };
+  const KIND = { jackpot: 'ジャックポット', mid: '中当たり' };
   function openData(d) {
     const x = d.data || {};
     $('pudId').textContent = '#' + d.id;
@@ -205,8 +208,8 @@
     $('pudSince').textContent = fmt(x.since);
     const list = Array.isArray(x.history) ? x.history : [];
     $('pudHist').innerHTML = list.length
-      ? list.map((h) => `<li class="${h.t === 'jackpot' ? 'jackpot' : ''}"><span>${KIND[h.t] || ''}</span><span>${fmt(h.g)} coins</span></li>`).join('')
-      : '<li><span>None yet</span></li>';
+      ? list.map((h) => `<li class="${h.t === 'jackpot' ? 'jackpot' : ''}"><span>${KIND[h.t] || ''}</span><span>${fmt(h.g)} 枚</span></li>`).join('')
+      : '<li><span>まだありません</span></li>';
     $('pusherData').classList.remove('hidden');
   }
   function closeData() {
@@ -247,7 +250,7 @@
         return;
       }
       if (!Q.has('nobg')) document.body.style.background = '#4a4e55';
-      open({ info: { id: 12, balls: 48, cash: 15230000, admin: Q.has('pusheradmin') ? { setting: 3, force: Q.get('pusheradmin') || null } : null }, price: 50000, scale: 1, view: { hold: 3, queue: 0, pool: 214, last: [7, 7, 7] } });
+      open({ info: { id: 12, balls: 48, cash: 15230000, admin: Q.has('pusheradmin') ? { setting: 3, force: Q.get('pusheradmin') || null } : null }, price: 50000, scale: 1, view: { hold: 3, need: 2, queue: 0, pool: 214, last: [7, 7, 7] } });
       applyInfo({ id: 12, balls: 51, cash: 15230000 });
       setAuto(true);
       if (Q.has('pusheradmin')) setPanel(true);

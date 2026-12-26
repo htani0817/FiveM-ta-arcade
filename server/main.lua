@@ -39,6 +39,7 @@ end
 --   onDrop(src)           切断・キャラクターの切り替えのとき（座っていたら精算する）
 --   onStop()              リソースの停止のとき（座っている全員を精算する）
 --   warmup(step)          起動時の先回りの計算（任意）
+--   beforeSave(m)         DB に書く直前に、中の状態を m.data に写す（任意。写すのは書くときだけでよい）
 function A.registerGame(name, mod)
     A.games[name] = mod
 end
@@ -127,6 +128,8 @@ function A.broadcastState(m)
 end
 
 function A.saveMachine(m)
+    local mod = A.games[m.game]
+    if mod and mod.beforeSave and m.state then mod.beforeSave(m) end
     MySQL.update('UPDATE ta_arcade_machines SET setting = ?, data = ? WHERE id = ?', { m.setting, json.encode(m.data), m.id })
 end
 

@@ -226,7 +226,8 @@ def add_bounds(drawable, boxes, material_name):
 # ---------------------------------------------------------------------------
 # ytyp・書き出し・保存
 # ---------------------------------------------------------------------------
-def make_ytyp(name, drawables):
+# lod は { drawable の名前: 見える距離（m） }。書かなければ 120
+def make_ytyp(name, drawables, lod=None):
     bpy.ops.sollumz.createytyp()
     ytyp = bpy.context.scene.ytyps[-1]
     ytyp.name = name
@@ -237,9 +238,9 @@ def make_ytyp(name, drawables):
         bpy.context.view_layer.objects.active = d
         bpy.ops.sollumz.createarchetypefromselected()
     for a in ytyp.archetypes:
-        a.lod_dist = 120.0
-        a.hd_texture_dist = 40.0
-        print("archetype", a.name, a.texture_dictionary, a.physics_dictionary)
+        a.lod_dist = (lod or {}).get(a.name, 120.0)
+        a.hd_texture_dist = min(40.0, a.lod_dist)
+        print("archetype", a.name, a.lod_dist, a.texture_dictionary, a.physics_dictionary)
     return ytyp
 
 

@@ -14,7 +14,7 @@ const known = new Set(('Config SlotEngine PachiEngine PachiBoard PachiPhysics Pu
   'DrawLightWithRange SetNuiFocus SendNUIMessage ClearPedTasks SetEntityCoords SetEntityCoordsNoOffset TaskStartScenarioAtPosition ' +
   'IsEntityDead IsPedRagdoll IsPedInAnyVehicle SetEntityAlpha SetEntityCollision GetEntityHeading DisableControlAction ' +
   'IsDisabledControlPressed IsDisabledControlJustPressed SetModelAsNoLongerNeeded ' +
-  'SetEntityRotation SetEntityVisible SetEntityLocallyInvisible DisableAllControlActions EnableControlAction CreateCam SetCamCoord PointCamAtCoord SetCamFov SetCamNearClip RenderScriptCams DestroyCam TaskStandStill CreateRuntimeTxd CreateRuntimeTextureFromImage DrawTexturedPoly DrawSpritePoly Citizen TriggerServerEvent ' +
+  'SetEntityRotation SetEntityVisible SetEntityLocallyInvisible DisableAllControlActions EnableControlAction CreateCam SetCamCoord PointCamAtCoord SetCamFov SetCamNearClip RenderScriptCams DestroyCam TaskStandStill CreateRuntimeTxd CreateRuntimeTextureFromImage IsEntityOnScreen GetFinalRenderedCamCoord GetWorldCoordFromScreenCoord GetScreenCoordFromWorldCoord GetDisabledControlNormal IsUsingKeyboard GetAspectRatio DrawRect IsNuiFocused IsPauseMenuActive DrawTexturedPoly DrawSpritePoly Citizen TriggerServerEvent ' +
   'fx_version game lua54 name description author version ui_page files data_file shared_scripts client_scripts server_scripts dependencies').split(/\s+/));
 let bad = 0;
 for (const f of files) {

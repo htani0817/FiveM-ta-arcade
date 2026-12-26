@@ -170,17 +170,22 @@
   const stopBtns = [...document.querySelectorAll('.stop')];
   let stops = [null, null, null];
 
-  let last = performance.now();
+  // 台の画面を開いている間だけ回す（閉じている間は、遊んでいない人の画面でも毎フレーム動いてしまうため止める）
+  let last = 0, running = false;
   function frame(now) {
-    const dt = Math.min(50, now - last);
+    if (!S.open) { running = false; return; }
+    const dt = Math.max(0, Math.min(50, now - last));
     last = now;
-    if (S.open) {
-      for (const r of reels) r.tick(now, dt);
-      stopBtns.forEach((b, i) => b.classList.toggle('ready', S.phase === 'spin' && reels[i].ready(now)));
-    }
+    for (const r of reels) r.tick(now, dt);
+    stopBtns.forEach((b, i) => b.classList.toggle('ready', S.phase === 'spin' && reels[i].ready(now)));
     requestAnimationFrame(frame);
   }
-  requestAnimationFrame(frame);
+  function startFrames() {
+    if (running) return;
+    running = true;
+    last = performance.now();
+    requestAnimationFrame(frame);
+  }
 
   // ---- 表示 ----
   const fmt = (n) => Math.floor(n || 0).toLocaleString('ja-JP');
@@ -236,7 +241,7 @@
     } else if (info.replay) {
       setState('REPLAY', 'replay');
     } else {
-      setState(info.credit >= S.bet ? 'BET してください' : `現金で ${fmt(S.bet * S.price)}円`);
+      setState(info.credit >= S.bet ? 'ベットしてください' : `現金で ${fmt(S.bet * S.price)}円`);
     }
     $('maxbet').disabled = !(S.phase === 'idle');
   }
@@ -365,7 +370,7 @@
     if (res.got === 'replay') sfx.replay();
     if (res.started) {
       sfx.bonus();
-      toast(res.started === 'big' ? 'BIG BONUS!' : 'REGULAR BONUS');
+      toast(res.started === 'big' ? 'ビッグボーナス！' : 'レギュラーボーナス');
     }
     const wasBonus = S.info && S.info.mode !== 'normal';
     S.phase = 'idle';
@@ -432,6 +437,7 @@
       el.innerHTML = `${m}枚 <small>${fmt(m * d.price)}円</small>`;
     });
     S.open = true;
+    startFrames();
     S.phase = 'idle';
     setBet(0);
     showLines(null);

@@ -221,41 +221,42 @@
 </div>
 
 <!-- コインプッシャー（台はゲームの中で動く。画面には持ち枚数と操作だけ） -->
-<div id="pusherHud" class="hidden" lang="en">
-  <aside id="pusherAdmin" class="play-admin hidden" aria-label="管理" lang="ja"></aside>
+<div id="pusherHud" class="hidden">
+  <aside id="pusherAdmin" class="play-admin hidden" aria-label="管理"></aside>
   <div class="win hidden" id="puWin"></div>
   <div class="bar">
     <div class="main">
-      <div class="cell coins" id="puCoinsCell"><span id="puPrice">COINS</span><b id="puCoins">0</b><em class="plus" id="puPlus"></em></div>
-      <div class="cell"><span>CASH</span><b id="puCash">¥0</b></div>
-      <div class="cell"><span>SPINS</span><div class="pips" id="puHold"></div></div>
-      <div class="cell jp"><span>JACKPOT</span><b id="puPool">0</b></div>
+      <div class="cell coins" id="puCoinsCell"><span id="puPrice">持ちコイン</span><b id="puCoins">0</b><em class="plus" id="puPlus"></em></div>
+      <div class="cell"><span>現金</span><b id="puCash">¥0</b></div>
+      <div class="cell"><span>次の抽選まで落とす玉</span><b class="need"><i></i><span id="puNeed">—</span></b></div>
+      <div class="cell"><span>抽選の残り回数</span><div class="pips" id="puHold"></div></div>
+      <div class="cell jp"><span>ジャックポット</span><b id="puPool">0</b></div>
     </div>
     <div class="keys">
-      <span><kbd>A</kbd><kbd>D</kbd>MOVE</span>
-      <span><kbd>E</kbd>INSERT</span>
-      <span id="puAuto"><kbd>R</kbd>AUTO</span>
-      <span><kbd>V</kbd>VIEW</span>
-      <span id="puAdminKey" class="hidden"><kbd>G</kbd>ADMIN</span>
-      <span><kbd>Backspace</kbd>CASH OUT</span>
+      <span><kbd>マウス</kbd>狙う</span>
+      <span><kbd>左クリック</kbd>投入</span>
+      <span id="puAuto"><kbd>R</kbd>自動</span>
+      <span><kbd>V</kbd>視点</span>
+      <span id="puAdminKey" class="hidden"><kbd>G</kbd>管理</span>
+      <span><kbd>Backspace</kbd>精算</span>
     </div>
   </div>
 </div>
 
 <!-- コインプッシャーのデータ（台の前で見る） -->
-<div id="pusherData" class="hidden" lang="en">
-  <div class="pd" role="dialog" aria-label="Machine data">
-    <div class="top"><span>Coin pusher <span id="pudId">#0</span></span><span>Jackpot <b id="pudPool">0</b></span></div>
+<div id="pusherData" class="hidden">
+  <div class="pd" role="dialog" aria-label="台のデータ">
+    <div class="top"><span>コインプッシャー <span id="pudId">#0</span></span><span>ジャックポット <b id="pudPool">0</b> 枚</span></div>
     <dl>
-      <dt>Coins inserted</dt><dd id="pudTotal">0</dd>
-      <dt>Coins paid out</dt><dd id="pudPaid">0</dd>
-      <dt>Jackpots</dt><dd id="pudJackpot">0</dd>
-      <dt>Big wins</dt><dd id="pudMid">0</dd>
-      <dt>Coins since last big win</dt><dd id="pudSince">0</dd>
+      <dt>投入した枚数</dt><dd id="pudTotal">0</dd>
+      <dt>払い出した枚数</dt><dd id="pudPaid">0</dd>
+      <dt>ジャックポットの回数</dt><dd id="pudJackpot">0</dd>
+      <dt>中当たりの回数</dt><dd id="pudMid">0</dd>
+      <dt>前の当たりからの投入枚数</dt><dd id="pudSince">0</dd>
     </dl>
-    <div class="ttl">Recent wins (coins inserted before each)</div>
+    <div class="ttl">最近の当たり（当たるまでに投入した枚数）</div>
     <ol id="pudHist"></ol>
-    <button id="pudClose">Close</button>
+    <button id="pudClose">閉じる（Esc）</button>
   </div>
 </div>
 

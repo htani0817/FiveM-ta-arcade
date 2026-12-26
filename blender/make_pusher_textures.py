@@ -3,9 +3,10 @@
 #   py -3.13 make_pusher_textures.py
 # 出力: tex/ta_pusher_art_d|n|s.dds   … 印刷した絵（側板・前板・操作盤・奥の壁）
 #       tex/ta_pusher_mtl_d|n|s.dds   … 金属・樹脂・塗装と、台の床・押し板の使い込んだ板
-#       tex/ta_pusher_glow_d.dds      … 光る面（看板・LED・ボタン・入賞口）
+#       tex/ta_pusher_glow_d.dds      … 光る面（看板・LED・ボタン・札）
 #       tex/ta_pusher_plate_d|n|s.dds … 押し板だけの小さなアトラス（上の 2 つから切り出す）
 #       tex/ta_pusher_coin_d|n|s.dds  … コイン（表・裏・縁）
+#       tex/ta_pusher_ball_a|b|c_d.dds, ta_pusher_ball_s.dds … 玉（緑・青・紫）
 #       tex/ta_pusher_glass_*.dds, ta_pusher_env.dds
 #       tex/pusher_uv.json            … アトラスの中の場所。build_pusher.py が UV に使う
 # 法線は OpenGL 式（緑が上）。スペキュラーは R = 強さ、G = つや
@@ -21,6 +22,7 @@ rng = np.random.default_rng(20261226)
 F_NUM = "C:/Windows/Fonts/bahnschrift.ttf"
 F_HEAVY = "C:/Windows/Fonts/ariblk.ttf"
 F_BOLD = "C:/Windows/Fonts/arialbd.ttf"
+F_JP = "C:/Windows/Fonts/YuGothB.ttc"
 
 INK = (10, 11, 14)
 SILVER = (198, 202, 210)
@@ -150,23 +152,30 @@ def coin_face(front):
     return np.asarray(im.resize((252, 252), Image.Resampling.LANCZOS)).astype(np.float32) / 255
 
 
+# 地の色は濃いめの金。明るい金にすると、ゲームの照明と映り込みで白く飛ぶ
+COIN, COIN_RIM = np.array([202, 148, 50], np.float32) / 255, np.array([128, 80, 24], np.float32) / 255
+
+
 def make_coin():
     for name, front, x in (("front", True, 2), ("back", False, 258)):
         hh = coin_face(front)
         cav = hh - np.asarray(Image.fromarray((hh * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(5))).astype(np.float32) / 255
         v = np.clip(0.80 + cav * 1.5 + (hh - 0.4) * 0.25 + (fbm(252, 252, 5, 4) - 0.5) * 0.25, 0.25, 1.25)
-        cd[2:254, x:x + 252] = np.clip(rgb((222, 172, 84))[None, None] * v[..., None], 0, 1)
+        yy, xx = np.mgrid[0:252, 0:252].astype(np.float32)
+        q = np.hypot(xx - 125.5, yy - 125.5) / 126
+        v *= 1 - 0.62 * np.clip((q - 0.925) / 0.045, 0, 1)  # 角を暗くする。重なったコインの境目が、離れて見ても分かるように
+        cd[2:254, x:x + 252] = np.clip(COIN[None, None] * v[..., None], 0, 1)
         ch[2:254, x:x + 252] = hh
         uv["coin"][name] = [x, 2, 252, 252]
     xx = np.arange(C, dtype=np.float32)
     reed = 0.5 + 0.5 * np.sign(np.sin(xx / C * 2 * math.pi * 64))
-    cd[262:310] = (rgb((206, 156, 72))[None, None] * (0.62 + reed[None, :, None] * 0.45))
+    cd[262:310] = (COIN_RIM[None, None] * (0.62 + reed[None, :, None] * 0.45))
     ch[262:310] = reed[None] * 0.5
     uv["coin"]["rim"] = [0, 268, 512, 36]
-    cd[320:] = rgb((206, 156, 72))
+    cd[320:] = COIN_RIM
     write_dds("ta_pusher_coin_d", cd)
     write_dds("ta_pusher_coin_n", normal_from(ch, 5.0), normal=True)
-    write_dds("ta_pusher_coin_s", np.stack([np.clip(0.75 + (ch - 0.4) * 0.6, 0.3, 1), np.full((C, C), 0.70, np.float32), np.full((C, C), 0.5, np.float32)], -1))
+    write_dds("ta_pusher_coin_s", np.stack([np.clip(0.34 + (ch - 0.4) * 0.35, 0.12, 0.6), np.full((C, C), 0.50, np.float32), np.full((C, C), 0.5, np.float32)], -1))
 
 
 def rgb(c):
@@ -294,7 +303,7 @@ def front_art():
 put_art("front", front_art(), 976, 0)
 
 
-# 奥の壁: 釘とコインを見やすくするため、絵は暗く、ぼかして端に寄せる
+# 奥の壁: 「抽選まで」の札と飛んでいくコインを見やすくするため、絵は暗く、ぼかして端に寄せる
 def back_art():
     W = 640
     im = backdrop(W, W, W / 2, W * 0.42, 380, (6, 9, 18), (26, 66, 134))
@@ -321,12 +330,12 @@ def deck_art():
         a = math.radians(i * 12)
         r0, r1 = 142, 176 if i % 5 == 0 else 160
         d.line([(cx + math.sin(a) * r0, cy - math.cos(a) * r0), (cx + math.sin(a) * r1, cy - math.cos(a) * r1)], fill=(214, 34, 30) if i == 0 else white, width=7 if i % 5 == 0 else 4)
-    f, f2 = font(F_BOLD, 34), font(F_BOLD, 26)
-    spaced(d, (cx, H - 34), "AIM", f, 5, fill=white)
-    for x, t in ((330, "DROP"), (W - 330, "CASH OUT")):
-        spaced(d, (x, H - 40), t, f, 5, fill=white)
+    f, f2 = font(F_JP, 38), font(F_JP, 29)
+    spaced(d, (cx, H - 34), "狙う", f, 8, fill=white)
+    for x, t in ((330, "投入"), (W - 330, "精算")):
+        spaced(d, (x, H - 40), t, f, 8, fill=white)
     for x in (690, W - 690):
-        spaced(d, (x, H - 46), "INSERT COIN", f2, 3, fill=white)
+        spaced(d, (x, H - 46), "コイン投入口", f2, 1, fill=white)
         d.polygon([(x - 15, 50), (x + 15, 50), (x, 74)], fill=(214, 34, 30))
     return down(im)
 
@@ -443,16 +452,16 @@ def label_tile(lines, bg, fg):
     d.rectangle([22, 22, N * 2 - 23, N * 2 - 23], outline=fg, width=5)
     y = 60
     for t, s in lines:
-        d.text((N, y), t, font=font(F_BOLD, s), fill=fg, anchor="mt")
+        d.text((N, y), t, font=font(F_JP, s), fill=fg, anchor="mt")
         y += int(s * 1.55)
     return np.asarray(down(im)).astype(np.float32) / 255
 
 
-put_mtl("plate_note", label_tile([("NOTICE", 64), ("Coins that fall into the", 33), ("side slots are not returned.", 33), ("Do not tilt or shake", 33), ("the machine.", 33), ("18+", 52)], (214, 216, 220), (26, 27, 30)), Z, (0.6, 0.6, 0.5))
-put_mtl("plate_serial", label_tile([("COIN PUSHER", 50), ("MODEL CP-01", 42), ("AC 100-240V  50/60Hz", 34), ("SERIAL  00777", 40)], (150, 152, 156), (28, 28, 30)), Z, (0.7, 0.5, 0.5))
+put_mtl("plate_note", label_tile([("ご注意", 68), ("横の溝に落ちたコインは", 38), ("戻りません", 38), ("台を揺らしたり傾けたり", 38), ("しないでください", 38), ("18歳未満の利用は禁止", 40)], (214, 216, 220), (26, 27, 30)), Z, (0.6, 0.6, 0.5))
+put_mtl("plate_serial", label_tile([("コインプッシャー", 50), ("型式 CP-01", 42), ("AC 100-240V  50/60Hz", 34), ("製造番号 00777", 40)], (150, 152, 156), (28, 28, 30)), Z, (0.7, 0.5, 0.5))
 
 
-# 台の床・押し板の上面。前後の擦り傷と、コインが当たる所のくすみ
+# 台の床・押し板の上面。濃い色の硬い板で、金色のコインが浮いて見える。前後の擦り傷と、コインが当たる所のくすみ
 def plate(n, col, wear):
     s = hair(n, 1, 0.030, 60) + hair(n, 1, 0.020, 14)
     sc = Image.new("F", (n, n), 0)
@@ -470,11 +479,11 @@ def plate(n, col, wear):
     sc, arc = np.asarray(sc), np.asarray(arc)
     blot = fbm(n, n, 3, 5)
     v = s + sc + arc + (blot - 0.5) * wear
-    sp = np.stack([np.clip(0.82 + sc - (blot - 0.5) * 0.5, 0.2, 1), np.clip(0.72 - (blot - 0.5) * 0.6 + sc, 0.2, 1), np.full((n, n), 0.5, np.float32)], -1)
+    sp = np.stack([np.clip(0.30 + sc - (blot - 0.5) * 0.3, 0.08, 0.6), np.clip(0.55 - (blot - 0.5) * 0.6 + sc, 0.2, 1), np.full((n, n), 0.5, np.float32)], -1)
     return shade(col, n, v), s * 3 + sc * 6 + arc * 5, sp
 
 
-for name, x, col, wear in (("bed", 0, (150, 152, 156), 0.34), ("pushtop", 1024, (166, 164, 158), 0.28)):
+for name, x, col, wear in (("bed", 0, (20, 27, 54), 0.40), ("pushtop", 1024, (44, 51, 74), 0.32)):
     c, hh, sp = plate(1024, col, wear)
     put_mtl(name, c, hh, sp, x, 1024)
 write_dds("ta_pusher_mtl_d", M_D)
@@ -554,12 +563,12 @@ def button(col, hi, text, tcol=(255, 255, 255)):
     c = rgb(col) * 0.55 + (rgb(hi) - rgb(col) * 0.55) * t[..., None]
     im = Image.fromarray((np.clip(c, 0, 1) * 255).astype(np.uint8), "RGB")
     if text:
-        ImageDraw.Draw(im).text((n / 2, n / 2), text, font=font(F_BOLD, 74), fill=tcol, anchor="mm")
+        ImageDraw.Draw(im).text((n / 2, n / 2), text, font=font(F_JP, 92), fill=tcol, anchor="mm")
     return down(im, 2)
 
 
-put_glow("btn_in", button((206, 24, 20), (255, 104, 84), "DROP"), 0, 512)
-put_glow("btn_out", button((196, 202, 214), (255, 255, 255), "CASH", (24, 26, 30)), 200, 512)
+put_glow("btn_in", button((206, 24, 20), (255, 104, 84), "投入"), 0, 512)
+put_glow("btn_out", button((196, 202, 214), (255, 255, 255), "精算", (24, 26, 30)), 200, 512)
 put_glow("lamp_red", bar(192, 192, [(0, (150, 10, 8)), (0.5, (255, 70, 50)), (1, (150, 10, 8))]), 600, 512, 20)
 put_glow("lamp", bar(192, 192, [(0, (120, 170, 255)), (0.5, (236, 244, 255)), (1, (120, 170, 255))]), 400, 512, 20)
 
@@ -572,10 +581,44 @@ def signbox(w, h, text, bg, fg, f=F_BOLD, s=0.6):
     return down(im)
 
 
-put_glow("chucker", signbox(200, 64, "BONUS", (150, 12, 10), (255, 246, 236), F_HEAVY, 0.56), 800, 512)
-put_glow("jp_label", signbox(300, 64, "JACKPOT", (10, 11, 14), (255, 74, 58), F_HEAVY, 0.60), 0, 716)
+def caption(w, h, text, size):
+    """黒い地に白い字だけの札。右どなりに数字の窓が付く"""
+    im = Image.new("RGB", (w * 2, h * 2), INK)
+    spaced(ImageDraw.Draw(im), (w, h), text, font(F_JP, size * 2), 4, fill=(236, 240, 248))
+    return down(im)
+
+
+put_glow("next_l", caption(376, 96, "抽選まで 玉あと", 46), 0, 836)
+put_glow("next_r", caption(72, 96, "個", 46), 392, 836)
+put_glow("jp_label", signbox(300, 64, "ジャックポット", (10, 11, 14), (255, 74, 58), F_JP, 0.60), 0, 716)
+put_glow("neon", bar(1024, 24, [(0, (0, 150, 255)), (0.5, (150, 240, 255)), (1, (0, 150, 255))]), 0, 800, 6)  # 横の壁の光の線
 put_glow("window", Image.new("RGB", (64, 64), (8, 5, 6)), 440, 716, 8)
 write_dds("ta_pusher_glow_d", np.asarray(GL).astype(np.float32) / 255)
+
+# ---------------------------------------------------------------------------
+# 玉。横が経度、縦が緯度。色の地に白い帯が 1 本、両極に星入りの白い丸
+# ---------------------------------------------------------------------------
+def ball(col):
+    H, W = 256 * 2, 512 * 2
+    lat = (0.5 - (np.arange(H, dtype=np.float32) + 0.5) / H)[:, None] * math.pi
+    lon = ((np.arange(W, dtype=np.float32) + 0.5) / W)[None] * 2 * math.pi
+    edge = lambda d, w: np.clip(d / w + 0.5, 0, 1)
+    white = edge(math.radians(7) - np.abs(lat), 0.012)                      # 帯
+    pole = math.pi / 2 - np.abs(lat)                                        # 極からの角度
+    white = np.maximum(white, edge(math.radians(33) - pole, 0.012)) * np.ones_like(lon)
+    k = np.abs(((lon / (2 * math.pi) * 5) % 1) - 0.5) * 2                   # 星。角 5 本
+    r0, r1 = math.radians(24), math.radians(10.5)
+    a = (1 - k) * math.pi / 5
+    rad = r0 * r1 * math.sin(math.pi / 5) / (r1 * np.sin(math.pi / 5 - a) + r0 * np.sin(a))
+    white *= 1 - edge(rad - pole, 0.02)
+    c = rgb(col) + (np.array([0.80, 0.80, 0.78], np.float32) - rgb(col)) * white[..., None]
+    im = Image.fromarray((np.clip(c, 0, 1) * 255 + 0.5).astype(np.uint8), "RGB")
+    return np.asarray(down(im)).astype(np.float32) / 255
+
+
+for n, col in (("a", (10, 132, 46)), ("b", (20, 66, 196)), ("c", (120, 22, 168))):
+    write_dds("ta_pusher_ball_%s_d" % n, ball(col))
+write_dds("ta_pusher_ball_s", np.ones((16, 16, 3), np.float32) * np.array([0.55, 0.92, 0.5], np.float32))
 
 # ---------------------------------------------------------------------------
 # ガラスと映り込み
