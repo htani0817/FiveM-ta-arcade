@@ -73,15 +73,16 @@
       empty: () => ({ total: 0, kakuhen: 0, normal: 0, since: 0, history: [] }),
     },
     pusher: {
-      summary: (d) => `JP ${fmt(d.jackpot)} · 中当たり ${fmt(d.mid)}`,
-      nums: (d) => [['現在', d.since], ['JP', d.jackpot], ['中当たり', d.mid], ['総投入', d.total]],
-      graph: { cap: '中当たり以上の間の投入枚数', hot: 'jackpot', hotLabel: 'JP', coldLabel: '中当たり' },
+      summary: (d) => `ジャックポット ${fmt(d.jackpot)} · 中当たり ${fmt(d.mid)}`,
+      nums: (d) => [['現在', d.since], ['ジャックポット', d.jackpot], ['中当たり', d.mid], ['総投入', d.total]],
+      graph: { cap: '中当たり以上の間の投入枚数', hot: 'jackpot', hotLabel: 'ジャックポット', coldLabel: '中当たり' },
       rate: (d) => `払い出し <span class="a-num">${d.total > 0 ? ((d.paid || 0) / d.total * 100).toFixed(1) + '%' : '—'}</span>（${fmt(d.paid)} / ${fmt(d.total)} 枚）　小当たり <span class="a-num">${fmt(d.small)}</span> 回`,
       state: (st) => [
         ['状態', st.jp ? dot(true, `ジャックポットの払い出し中（あと ${fmt(st.queue)} 枚）`) : st.queue > 0 ? dot(true, `当たりの払い出し中（あと ${fmt(st.queue)} 枚）`)
           : st.spin ? (st.spin.kind ? dot(true, '当たりの変動中') : '変動中') : st.running === false ? '止まっている' : st.tail ? '前の人の残りを精算中' : '通常'],
-        ['保留', `${fmt(st.hold)} 個`],
-        ['JP の積み立て', `${fmt(st.pool)} 枚`],
+        ['抽選まで', `玉あと ${fmt(st.need)} 個`],
+        ['抽選の残り回数', `${fmt(st.hold)} 回`],
+        ['ジャックポットの積み立て', `${fmt(st.pool)} 枚`],
       ],
       note: '6 がいちばん出る。打っている人には見えない。変えるとすぐ次の抽選から効く',
       empty: () => ({ total: 0, paid: 0, jackpot: 0, mid: 0, small: 0, since: 0, pool: 100, history: [] }),
@@ -498,9 +499,9 @@
       <div class="grp">
         <span>次の抽選</span>
         <div class="a-seg" style="grid-template-columns:repeat(4,1fr)">
-          ${[['off', '切'], ['jackpot', 'JP'], ['mid', '中'], ['small', '小']].map(([v, l]) => `<button data-force="${v}" class="${force === v ? (v === 'off' ? 'on neutral' : 'on') : ''}">${l}</button>`).join('')}
+          ${[['off', '切'], ['jackpot', '大'], ['mid', '中'], ['small', '小']].map(([v, l]) => `<button data-force="${v}" class="${force === v ? (v === 'off' ? 'on neutral' : 'on') : ''}">${l}</button>`).join('')}
         </div>
-        <div class="note">${force === 'off' ? '入れると、次にチャッカーへ入った抽選が 1 回だけ当たる' : `<span class="force-on">入っています</span>。次の抽選が 1 回だけ${label[force]}になる`}</div>
+        <div class="note">${force === 'off' ? '入れると、次の抽選（玉を決まった数落としたとき）が 1 回だけ当たる' : `<span class="force-on">入っています</span>。次の抽選が 1 回だけ${label[force]}になる`}</div>
       </div>
       <div class="grp">
         <span>設定</span>
@@ -550,7 +551,7 @@
           state: { mode: 'kakuhen', jitanLeft: 0, hold: 3, spin: { stage: 'none', hit: false }, jackpot: null } },
         { id: 12, game: 'pusher', label: 'コインプッシャー', x: -1203.1, y: -1564.6, z: 4.6, h: 35, dist: 4.6, setting: 2, busy: true, seatName: '鈴木 一郎', lamp: true,
           data: { total: 4210, paid: 4066, jackpot: 1, mid: 6, small: 31, since: 318, pool: 100, history: [{ t: 'mid', g: 402 }, { t: 'jackpot', g: 1180 }, { t: 'mid', g: 96 }, { t: 'mid', g: 733 }, { t: 'mid', g: 251 }] },
-          state: { hold: 2, queue: 84, pool: 100, coins: 238, running: true, jp: true, tail: false, spin: null } },
+          state: { hold: 2, queue: 84, pool: 100, coins: 168, orbs: 1, need: 2, running: true, jp: true, tail: false, spin: null } },
         { id: 3, game: 'slot', label: 'パチスロ 夜祭', x: -1201.4, y: -1563.2, z: 4.6, h: 35, dist: 4.2, setting: 4, busy: true, seatName: '山田 太郎', lamp: true,
           data: { total: 1834, big: 6, reg: 4, since: 142, history: [{ t: 'big', g: 88 }, { t: 'reg', g: 301 }, { t: 'big', g: 46 }, { t: 'big', g: 412 }, { t: 'reg', g: 157 }, { t: 'big', g: 233 }, { t: 'reg', g: 19 }, { t: 'big', g: 264 }] },
           state: { mode: 'normal', carried: 'big', bonusPay: 0, lamp: true } },

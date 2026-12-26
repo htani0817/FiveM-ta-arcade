@@ -5,6 +5,7 @@
 #   blender -b --python build_pusher.py -- [書き出し先]
 #   （書き出し先を省くと ../stream と ./ta_pusher.blend。--factory-startup を付けると Sollumz の依存が読めない）
 # 出力: ta_pusher_machine.ydr（筐体）, ta_pusher_plate.ydr（押し板）, ta_pusher_coin.ydr（コイン 1 枚）,
+#       ta_pusher_ball_a|b|c.ydr（玉。緑・青・紫）,
 #       ta_pusher_pile.ydr（遊んでいない台に置くコインの山）, ta_pusher.ytyp
 # 正面は -Y、原点は床の中心。盤面の寸法は pusher_layout.json（shared/pusher_field.lua から書き出したもの）を使う
 import bpy, bmesh, json, math, os, random, sys
@@ -582,7 +583,14 @@ def back(b):
 def chamber(b):
     ztop = 1.636
     # 奥の壁。下は押し板が通るすき間
-    b.grid((-HW, BACK, TOP + 0.006), (2 * HW, 0, 0), (0, 0, 1.620 - TOP - 0.006), 8, 8, b.R("backwall", ART, (0, 0, 1, 1)), ART, (0, -1, 0))
+    xs = (-HW, 0.0, HW)
+    zs = (TOP + 0.006, 1.180, 1.300, 1.450, 1.620)
+    u0, v0, u1, v1 = b.R("backwall", ART)
+    kx, kz = (u1 - u0) / (2 * HW), (v1 - v0) / (zs[-1] - zs[0])
+    for xa, xb in zip(xs, xs[1:]):
+        for za, zb in zip(zs, zs[1:]):
+            b.grid((xa, BACK, za), (xb - xa, 0, 0), (0, 0, zb - za), 1, 1,
+                   (u0 + (xa + HW) * kx, v0 + (za - zs[0]) * kz, u0 + (xb + HW) * kx, v0 + (zb - zs[0]) * kz), ART, (0, -1, 0))
     b.grid((-IX, BACK - 0.001, 1.618), (2 * IX, 0, 0), (0, 0, ztop - 1.618), 2, 1, "coat", MTL, (0, -1, 0))
     b.cube((-HW, BACK - 0.003, TOP + 0.0035), (HW, BACK + 0.006, TOP + 0.0095), "chrome", 0.001)
     b.grid((-HW, BACK + 0.120, BED), (2 * HW, 0, 0), (0, 0, 0.040), 1, 1, "dark", MTL, (0, -1, 0))
@@ -597,6 +605,17 @@ def chamber(b):
         b.poly([wall], lambda p: Vector((sx * (HW + 0.010), p[0], p[1])), uvf, ART, (sx, 0, 0))
         b.sweep(wall[1:-1], [(-0.001, HW - 0.002), (0.0025, HW - 0.0005), (0.004, HW + 0.005), (0.0025, HW + 0.0105), (-0.001, HW + 0.012)],
                 lambda p, w: Vector((sx * w, p.x, p.y)), "chrome", closed=False)
+        # 壁のふちに沿う水色の光の線
+        nu = b.R("neon", GLOW)
+        line = [Vector((BACK - 0.004, 1.600)), Vector((0.2235, 1.600)), Vector((0.1810, 1.1390)), Vector((OPEN + 0.012, 1.0580))]
+        for i, (p, q) in enumerate(zip(line, line[1:])):
+            def side(k, w):  # 線の角を継ぎ目なく曲げる
+                a = (line[k] - line[k - 1]).normalized() if k else (line[1] - line[0]).normalized()
+                c = (line[k + 1] - line[k]).normalized() if k < len(line) - 1 else a
+                m = Vector((-(a + c).y, (a + c).x)).normalized()
+                return line[k] + m * w / m.dot(Vector((-a.y, a.x)))
+            ps = [side(i, -0.003), side(i + 1, -0.003), side(i + 1, 0.003), side(i, 0.003)]
+            b.quad([(sx * (HW - 0.0012), v.x, v.y) for v in ps], [(nu[0], nu[1]), (nu[2], nu[1]), (nu[2], nu[3]), (nu[0], nu[3])], GLOW, Vector((-sx, 0, 0)))
         # 壁と側板のあいだの奥
         b.grid((sx * HW, BACK, BED), (sx * (IX - HW), 0, 0), (0, 0, ztop - BED), 1, 4, "coat", MTL, (0, -1, 0))
         # 横の棚（溝の外）。前後に長い光る帯が付く
@@ -606,7 +625,7 @@ def chamber(b):
         b.cube((sx * (HW + 0.034), -0.330, zs), (sx * (HW + 0.050), 0.270, zs + 0.007), "alu", 0.002)
         b.cube((sx * (HW + 0.037), -0.326, zs + 0.0060), (sx * (HW + 0.047), 0.266, zs + 0.0085), "led", 0, mat=GLOW, skip=("z-",))
         b.cube((xa - sx * 0.0018, -0.345, zs - 0.012), (xa + sx * 0.007, OPEN, zs + 0.006), "chrome", 0.0025, 2)
-        # 溝: 4cm の口。中は暗く落ち込み、内側のふちは丸めた金物
+        # 溝: 7cm 弱の口。中は暗く落ち込み、内側のふちは丸めた金物
         gx = sx * GX
         d = 0.10
         b.grid((xa, -0.350, BED - d), (0, OPEN + 0.350, 0), (0, 0, zs - BED + d), 4, 1, "plastic", MTL, (-sx, 0, 0))
@@ -617,7 +636,7 @@ def chamber(b):
         b.grid((gx + sx * 0.0015, -0.350, BED - d), (0, EDGE + 0.350, 0), (0, 0, d - 0.004), 2, 1, "steel", MTL, (sx, 0, 0))
         b.cube((gx - sx * 0.0014, -0.348, BED - 0.007), (gx + sx * 0.0030, EDGE, BED - 0.0035), "chrome", 0.0006)
         b.cube((gx - sx * 0.0008, EDGE + 0.002, BED - 0.006), (gx + sx * 0.0015, OPEN, BED - 0.0002), "chrome", 0.0012, 2)
-    # 下の台（使い込んだステンレス）。溝の所だけ幅が狭い
+    # 下の台（濃紺の硬い板）。溝の所だけ幅が狭い
     u0, v0, u1, v1 = b.R("bed", MTL)
 
     def bed_uv(xa, xb, ya, yb):
@@ -639,27 +658,16 @@ def chamber(b):
                [(ux[0], ux[1]), (ux[0], ux[3]), (ux[2], ux[3]), (ux[2], ux[1])], GLOW, Vector((-sx, 0, 0)))
 
 
-def pegs_and_gates(b):
-    P = FIELD["pegs"]
-    n = 0
-    for row in range(P["rows"]):
-        shift = P["pitch"] / 2 if row % 2 == 1 else 0.0
-        z = TOP + P["top"] - row * P["rowGap"]
-        for k in range(-5, 6):
-            x = shift + k * P["pitch"]
-            if abs(x) > HW - 0.006:
-                continue
-            n += 1
-            b.cyl((x, BACK - 0.0115, z), "Y", P["r"] * 0.75, 0.023, "brass", 8, ends=(0, 0))
-            b.dome((x, BACK - 0.0215, z), (0, -1, 0), P["r"] * 1.25, 0.0036, "brass", seg=8, ring=2)
-            b.cyl((x, BACK - 0.001, z), "Y", P["r"] * 1.6, 0.002, "steel", 8, ends=(0, 1))
-    # チャッカー: ステンレスの柱に、光る表示板を渡した門。コインは表示板の裏を通る
-    for gx, half in FIELD["gates"]:
-        for s in (-1, 1):
-            b.cube((gx + s * (half + 0.001), BACK - 0.034, 1.046), (gx + s * (half + 0.007), BACK - 0.0005, 1.106), "steel", 0.0015)
-        z0, z1 = 1.064, 1.100
-        b.cube((gx - half - 0.007, BACK - 0.0400, z0 - 0.003), (gx + half + 0.007, BACK - 0.0335, z1 + 0.003), "coat", 0.0015)
-        b.grid((gx - half - 0.0035, BACK - 0.0416, z0), (2 * half + 0.007, 0, 0), (0, 0, z1 - z0), 1, 1, "chucker", GLOW, (0, -1, 0))
+# 「抽選まで 玉あと N 個」の札。N はゲームの中で描く（場所は client/pusher.lua の cells.need と揃える）
+def next_sign(b):
+    z0, z1, y = 1.274, 1.338, BACK - 0.0030
+    b.cube((-0.160, y, z0), (0.160, BACK + 0.001, z1), "coat", 0.0012)
+    b.frame(-0.157, 0.157, z0 + 0.003, z1 - 0.003, y + 0.0005, 0.005, 0.0055, "chrome", 0.0015)
+    a, h = 1.282, 0.048
+    b.grid((-0.1445, y - 0.0015, a), (0.188, 0, 0), (0, 0, h), 1, 1, "next_l", GLOW, (0, -1, 0))
+    b.grid((0.0485, y - 0.0015, a), (0.036, 0, 0), (0, 0, h), 1, 1, "window", GLOW, (0, -1, 0))
+    b.frame(0.0505, 0.0825, a + 0.002, a + h - 0.002, y - 0.0002, 0.002, 0.0025, "alu", 0.0006)
+    b.grid((0.0890, y - 0.0015, a), (0.036, 0, 0), (0, 0, h), 1, 1, "next_r", GLOW, (0, -1, 0))
 
 
 # 3 桁の表示の箱。数字はゲームの中で描く（窓の場所は client/pusher.lua の DIGIT と揃える）
@@ -681,7 +689,7 @@ def display(b):
 
 def machine():
     b = B3()
-    for f in (side_panels, lower_front, payout, deck, front_glass, header, roof, back, chamber, pegs_and_gates, display):
+    for f in (side_panels, lower_front, payout, deck, front_glass, header, roof, back, chamber, next_sign, display):
         n = len(b.bm.faces)
         f(b)
         print("part %-14s %5d tris" % (f.__name__, sum(len(x.verts) - 2 for x in list(b.bm.faces)[n:])))
@@ -750,14 +758,50 @@ def coin():
     return b
 
 
+# 玉。経度と緯度で割った球
+def ball_into(b, m, uvr, seg=20, rows=12, mat=0):
+    r = G["ball"]
+    u0, v0, u1, v1 = uvr
+    ring = [[b.bm.verts.new(m @ Vector((r * math.sin(math.pi * i / rows) * math.cos(2 * math.pi * k / seg), r * math.sin(math.pi * i / rows) * math.sin(2 * math.pi * k / seg),
+                                        r * math.cos(math.pi * i / rows)))) for k in range(seg)] if 0 < i < rows else [b.bm.verts.new(m @ Vector((0, 0, r if i == 0 else -r)))] for i in range(rows + 1)]
+    for i in range(rows):
+        for k in range(seg):
+            q = [(i, k), (i + 1, k), (i + 1, k + 1), (i, k + 1)]
+            if i == 0:
+                q = [(0, k + 0.5), q[1], q[2]]
+            elif i == rows - 1:
+                q = [q[0], (rows, k + 0.5), q[3]]
+            f = b.bm.faces.new([ring[a][int(c) % len(ring[a])] for a, c in q])
+            f.material_index = mat
+            for lp, (a, c) in zip(f.loops, q):
+                lp[b.uv].uv = (u0 + (u1 - u0) * c / seg, v1 - (v1 - v0) * a / rows)
+
+
+def ball():
+    b = B3()
+    ball_into(b, Matrix.Identity(4), (0, 0, 1, 1))
+    return b
+
+
 def pile():
-    """空き台のコイン。原点は筐体と同じ。押し板は layout の push の位置"""
+    """空き台のコインと玉。原点は筐体と同じ。押し板は layout の push の位置"""
     b = B3()
     r = random.Random(11)
+    base = [c for c in FIELD["coins"] if c[2] == 0]
     for x, y, l, s in FIELD["coins"]:
         z = (TOP if s == 1 else BED) + G["T"] * (l + 0.5)
-        tilt = Matrix.Rotation(r.uniform(-0.05, 0.05) if l else 0, 4, "X") @ Matrix.Rotation(r.uniform(-0.05, 0.05) if l else 0, 4, "Y")
+        tilt = Matrix.Identity(4)
+        if l:  # 下のコインに片側だけ乗っている分は、浮いた側へ傾ける（client/pusher.lua と同じ見せ方）
+            near = [Vector((x - c[0], c[1] - y)) for c in base if c[3] == s and math.hypot(c[0] - x, c[1] - y) < 2 * G["R"]]
+            v = sum((q.normalized() for q in near), Vector((0, 0))) / max(len(near), 1)
+            k = min(v.length, 1.0)
+            if k > 0.02:
+                tilt = Matrix.Rotation(math.radians(8) * k, 4, Vector((-v.y, v.x, 0)))
+                z -= 0.0014 * k
         coin_into(b, Matrix.Translation((x, BACK - y, z)) @ tilt @ Matrix.Rotation(r.uniform(0, 6.283), 4, "Z"), 16, bottom=False, back=r.random() < 0.5)
+    for x, y, c, s in FIELD["balls"]:
+        spin = Matrix.Rotation(r.uniform(0, 6.283), 4, "Z") @ Matrix.Rotation(r.uniform(0.5, 1.1), 4, "X")
+        ball_into(b, Matrix.Translation((x, BACK - y, (TOP if s == 1 else BED) + G["ball"])) @ spin, (0, 0, 1, 1), mat=c)
     return b
 
 
@@ -781,8 +825,9 @@ def finish(b, name, mats, ao=True, weld=True):
         e.smooth = len(lf) == 2 and lf[0].normal.angle(lf[1].normal, 0.0) < SHARP and lf[0].material_index == lf[1].material_index
     me = bpy.data.meshes.new(name)
     bm.to_mesh(me)
+    body = name == "ta_pusher_machine"  # 光る面とガラスがあるのは筐体だけ
     tree = BVHTree.FromBMesh(bm) if ao else None
-    glass = [f.material_index == GLASS and len(mats) > 3 for f in bm.faces]
+    glass = [body and f.material_index == GLASS for f in bm.faces]
     bm.free()
     col = me.color_attributes.new(name="Color 1", type="BYTE_COLOR", domain="CORNER")
     rays = []
@@ -799,7 +844,7 @@ def finish(b, name, mats, ao=True, weld=True):
         for li in p.loop_indices:
             v = me.vertices[me.loops[li].vertex_index].co
             val = 1.0
-            if ao and not (len(mats) > 3 and p.material_index in (GLOW, GLASS)):
+            if ao and not (body and p.material_index in (GLOW, GLASS)):
                 key = (me.loops[li].vertex_index, round(n.x, 1), round(n.y, 1), round(n.z, 1))
                 if key not in cache:
                     d = c - v
@@ -860,10 +905,20 @@ def body_mats():
                {"specularFalloffMult": 400.0, "bumpiness": 0.1})]
 
 
+def coin_mat(name):  # 映り込みと照り返しは弱く。強いと白く飛んで、金色も重なりの境目も見えなくなる
+    return reflect(name, "ta_pusher_coin", reflectivePower=0.22, specularIntensityMult=0.35, specularFalloffMult=60.0)
+
+
+def ball_mat(c):
+    return mk("ta_pusher_ball_" + c, "normal_spec_reflect.sps", {"DiffuseSampler": "ta_pusher_ball_%s_d" % c, "BumpSampler": "ta_pusher_flat_n", "SpecSampler": "ta_pusher_ball_s", "EnvironmentSampler": "ta_pusher_env"},
+              dict(reflectivePower=0.30, bumpiness=0.1, specularIntensityMult=0.6, specularFalloffMult=220.0, specularFresnel=0.75))
+
+
 obs = [finish(machine(), "ta_pusher_machine", body_mats()),
        finish(plate(), "ta_pusher_plate", [reflect("ta_pusher_plate", "ta_pusher_plate")], ao=False),
-       finish(coin(), "ta_pusher_coin", [reflect("ta_pusher_coin", "ta_pusher_coin", reflectivePower=0.7)], ao=False),
-       finish(pile(), "ta_pusher_pile", [reflect("ta_pusher_coins", "ta_pusher_coin", reflectivePower=0.7)], ao=True, weld=False)]
+       finish(coin(), "ta_pusher_coin", [coin_mat("ta_pusher_coin")], ao=False),
+       finish(pile(), "ta_pusher_pile", [coin_mat("ta_pusher_coins")] + [ball_mat(c) for c in "abc"], ao=True, weld=False)]
+obs += [finish(ball(), "ta_pusher_ball_" + c, [ball_mat(c)], ao=False) for c in "abc"]
 stats = {}
 for o in obs:
     c = [v.co for v in o.data.vertices]
@@ -877,11 +932,13 @@ for o in obs:
     d = convert_obj_to_drawable(o)
     d.name = o.name if not o.name.endswith(".001") else o.name[:-4]
     draws.append(d)
-for d, n in zip(draws, ("ta_pusher_machine", "ta_pusher_plate", "ta_pusher_coin", "ta_pusher_pile")):
+for d, n in zip(draws, ("ta_pusher_machine", "ta_pusher_plate", "ta_pusher_coin", "ta_pusher_pile", "ta_pusher_ball_a", "ta_pusher_ball_b", "ta_pusher_ball_c")):
     d.name = n
 add_bounds(draws[0], [((-SX, -0.500, 0.0), (SX, 0.480, 1.000)), ((-SX, -0.375, 1.000), (SX, 0.480, 1.660)), ((-SX, -0.462, 1.660), (SX, 0.480, 2.076)),
                       ((-0.300, -0.520, 0.540), (0.300, -0.400, 0.610))], "METAL_SOLID_MEDIUM")
-common.make_ytyp("ta_pusher", draws)
+# 小さい物は遠くで描かない（コインは 12m 以内でしか 1 枚ずつ出さない。台そのものは 80m 以内でだけ置かれる）
+common.make_ytyp("ta_pusher", draws, {"ta_pusher_machine": 80.0, "ta_pusher_plate": 40.0, "ta_pusher_pile": 40.0, "ta_pusher_coin": 20.0,
+                                     "ta_pusher_ball_a": 20.0, "ta_pusher_ball_b": 20.0, "ta_pusher_ball_c": 20.0})
 common.export(OUT)
 json.dump(stats, open(os.path.join(OUT if ARGS else HERE, "pusher_stats.json"), "w", newline="\n"), indent=1)
 common.save_blend(BLEND)

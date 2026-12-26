@@ -4,7 +4,7 @@ const { spawn } = require('child_process');
 const fs = require('fs'), path = require('path');
 const [url, outDir, steps] = process.argv.slice(2);
 const SHELL = path.join(process.env.LOCALAPPDATA, 'ms-playwright/chromium_headless_shell-1148/chrome-win/headless_shell.exe');
-const port = 9333;
+const port = 9300 + process.pid % 600; // 並べて動かしてもぶつからないように、毎回変える
 const proc = spawn(SHELL, ['--headless', '--disable-gpu', `--remote-debugging-port=${port}`, '--window-size=1920,1080',
   '--allow-file-access-from-files', '--hide-scrollbars', '--autoplay-policy=no-user-gesture-required', 'about:blank'], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

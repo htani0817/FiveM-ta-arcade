@@ -180,11 +180,11 @@ Config.Pusher.CoinPrice = 50000   -- コイン1枚の値段（円）
 Config.Pusher.LendUnit = 10       -- 持ち枚数が無いときに現金から借りる数（10枚 = 50万円）
 Config.Pusher.MaxCoins = 1000     -- 持ち枚数の上限。超えたら CashOutUnit 枚ぶん余裕ができるまで現金で受け取る
 Config.Pusher.CashOutUnit = 100
-Config.Pusher.DropInterval = 1000 -- 投入の間隔（ミリ秒）。サーバーでも確かめる
+Config.Pusher.DropInterval = 500  -- 投入の間隔（ミリ秒）。サーバーでも確かめる
 Config.Pusher.IdleLimit = 180     -- これだけ投入が無ければ、精算して席を空ける（秒）
 
--- 盤面の寸法と釘・チャッカーの並びは shared/pusher_field.lua（変えたら台の模型も作り直す）
--- 当たる割合・降ってくる枚数・ジャックポットの積み立ては server/pusher_lottery.lua
+-- 盤面の寸法・投げられる範囲・玉の大きさは shared/pusher_field.lua（変えたら台の模型も作り直す）
+-- 抽選に要る玉の数・台に置く玉の数・当たる割合・降ってくる枚数・ジャックポットの積み立ては server/pusher_lottery.lua
 -- 払い出しの割合の目安は README の表（tests/pusher-rtp.lua で計算）
 
 -- データカウンターに残す当たり（ジャックポットと中当たり）の数
@@ -195,11 +195,16 @@ Config.Pusher.WatchDistance = 12.0
 
 -- 遊んでいる間に立つ場所（台から見た位置）
 Config.Pusher.StandOffset = vec3(0.0, -1.0, 0.0)
--- 遊んでいる間のカメラ（台から見た位置・見る先・画角）。near が寄り、wide が引き。V キーで切り替える
+-- 遊んでいる間のカメラ（台から見た位置・見る先・画角）。near が寄り（ガラスの内側）、wide が引き。V キーで切り替える
 Config.Pusher.Camera = {
-    near = { pos = vec3(0.0, -0.78, 1.50), look = vec3(0.0, 0.15, 1.20), fov = 47.0 },
+    near = { pos = vec3(0.0, -0.36, 1.62), look = vec3(0.0, 0.09, 1.185), fov = 75.0 },
     wide = { pos = vec3(0.0, -1.55, 1.62), look = vec3(0.0, 0.05, 1.32), fov = 52.0 },
 }
+-- コインを投げ始める場所（台から見た位置。寄りのカメラの右下で、画面の下の外・ガラスの内側）
+Config.Pusher.ThrowFrom = vec3(0.070, -0.345, 1.400)
+-- 照準の動く速さ。マウス（動かした量に掛ける）と、コントローラー（いっぱいに倒したとき、1 秒で動く画面の幅の割合）
+Config.Pusher.AimSpeed = 0.055
+Config.Pusher.AimPadSpeed = 0.45
 
 -- ジャックポットの払い出し中の台は周りの人からも光って見える（台から見た位置・色・強さ）
 Config.Pusher.LampLight = { offset = vec3(0.0, -0.45, 2.05), color = { 255, 170, 70 }, range = 2.4, intensity = 7.0 }
