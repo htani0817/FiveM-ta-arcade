@@ -4,8 +4,9 @@ module.paths.push(process.env.NODE_MODULES || '');
 const luaparse = require('luaparse');
 const dir = path.join(__dirname, '..');
 const files = ['config.lua', 'shared/slot_engine.lua', 'server/main.lua', 'server/slot.lua', 'server/start.lua', 'client/main.lua', 'client/slot.lua',
-  'shared/pachi_board.lua', 'server/pachi_physics.lua', 'server/pachi_engine.lua', 'server/pachi.lua', 'client/pachi.lua', 'fxmanifest.lua'];
-const known = new Set(('Config SlotEngine PachiEngine PachiBoard PachiPhysics Arcade ArcadeClient lib cache exports json MySQL GlobalState LocalPlayer source vec2 vec3 vec4 vector3 ' +
+  'shared/pachi_board.lua', 'server/pachi_physics.lua', 'server/pachi_engine.lua', 'server/pachi.lua', 'client/pachi.lua',
+  'shared/pusher_field.lua', 'server/pusher_lottery.lua', 'server/pusher_start.lua', 'server/pusher.lua', 'client/pusher.lua', 'fxmanifest.lua'];
+const known = new Set(('Config SlotEngine PachiEngine PachiBoard PachiPhysics PusherField PusherLottery PusherStart Arcade ArcadeClient lib cache exports json MySQL GlobalState LocalPlayer source vec2 vec3 vec4 vector3 ' +
   'print pairs ipairs type tostring tonumber math table string os next select error pcall setmetatable ' +
   'CreateThread Wait GetGameTimer TriggerClientEvent AddEventHandler RegisterNetEvent RegisterCommand RegisterNUICallback ' +
   'GetPlayerPed GetEntityCoords GetPlayerName GetCurrentResourceName IsPlayerAceAllowed ' +
@@ -13,6 +14,7 @@ const known = new Set(('Config SlotEngine PachiEngine PachiBoard PachiPhysics Ar
   'DrawLightWithRange SetNuiFocus SendNUIMessage ClearPedTasks SetEntityCoords SetEntityCoordsNoOffset TaskStartScenarioAtPosition ' +
   'IsEntityDead IsPedRagdoll IsPedInAnyVehicle SetEntityAlpha SetEntityCollision GetEntityHeading DisableControlAction ' +
   'IsDisabledControlPressed IsDisabledControlJustPressed SetModelAsNoLongerNeeded ' +
+  'SetEntityRotation SetEntityVisible SetEntityLocallyInvisible DisableAllControlActions EnableControlAction CreateCam SetCamCoord PointCamAtCoord SetCamFov SetCamNearClip RenderScriptCams DestroyCam TaskStandStill CreateRuntimeTxd CreateRuntimeTextureFromImage DrawTexturedPoly DrawSpritePoly Citizen TriggerServerEvent ' +
   'fx_version game lua54 name description author version ui_page files data_file shared_scripts client_scripts server_scripts dependencies').split(/\s+/));
 let bad = 0;
 for (const f of files) {
