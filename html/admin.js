@@ -72,6 +72,20 @@
       note: '6 がいちばん出る。打っている人には見えない。変えるとすぐ次の変動から効く',
       empty: () => ({ total: 0, kakuhen: 0, normal: 0, since: 0, history: [] }),
     },
+    pusher: {
+      summary: (d) => `JP ${fmt(d.jackpot)} · 中当たり ${fmt(d.mid)}`,
+      nums: (d) => [['現在', d.since], ['JP', d.jackpot], ['中当たり', d.mid], ['総投入', d.total]],
+      graph: { cap: '中当たり以上の間の投入枚数', hot: 'jackpot', hotLabel: 'JP', coldLabel: '中当たり' },
+      rate: (d) => `払い出し <span class="a-num">${d.total > 0 ? ((d.paid || 0) / d.total * 100).toFixed(1) + '%' : '—'}</span>（${fmt(d.paid)} / ${fmt(d.total)} 枚）　小当たり <span class="a-num">${fmt(d.small)}</span> 回`,
+      state: (st) => [
+        ['状態', st.jp ? dot(true, `ジャックポットの払い出し中（あと ${fmt(st.queue)} 枚）`) : st.queue > 0 ? dot(true, `当たりの払い出し中（あと ${fmt(st.queue)} 枚）`)
+          : st.spin ? (st.spin.kind ? dot(true, '当たりの変動中') : '変動中') : st.running === false ? '止まっている' : st.tail ? '前の人の残りを精算中' : '通常'],
+        ['保留', `${fmt(st.hold)} 個`],
+        ['JP の積み立て', `${fmt(st.pool)} 枚`],
+      ],
+      note: '6 がいちばん出る。打っている人には見えない。変えるとすぐ次の抽選から効く',
+      empty: () => ({ total: 0, paid: 0, jackpot: 0, mid: 0, small: 0, since: 0, pool: 100, history: [] }),
+    },
   };
   const gameOf = (m) => GAMES[m.game] || GAMES.slot;
 
@@ -156,7 +170,7 @@
 
   function detailHtml(m) {
     if (!m) {
-      return `<div class="a-empty">${A.machines.length ? '左の一覧から台を選んでください' : 'まだ台がありません。「台を置く」から、見ている場所に台と椅子を置けます'}</div>`;
+      return `<div class="a-empty">${A.machines.length ? '左の一覧から台を選んでください' : 'まだ台がありません。「台を置く」から、見ている場所に台を置けます'}</div>`;
     }
     const d = m.data || {};
     const st = m.state || {};
@@ -212,7 +226,7 @@
     return `
       <div>
         <div class="a-title"><h2>台を置く</h2></div>
-        <div class="a-meta"><span>ゲームと設定を選ぶと、画面を閉じて設置に入る。見ている場所に台と椅子の見本が出る</span></div>
+        <div class="a-meta"><span>ゲームと設定を選ぶと、画面を閉じて設置に入る。見ている場所に台の見本が出る</span></div>
       </div>
       <section class="a-section">
         <h3>ゲーム</h3>
@@ -470,6 +484,49 @@
 
   window.PachiAdminPanel = { render: renderPachiPanel };
 
+  // ---- コインプッシャー（pusher.js が台の情報を渡す） ----
+  const uPanel = $('pusherAdmin');
+
+  function renderPusherPanel(info) {
+    if (!info || !info.admin) { uPanel.classList.add('hidden'); return false; }
+    const a = info.admin;
+    uPanel.classList.remove('hidden');
+    const force = a.force || 'off';
+    const label = { jackpot: 'ジャックポット', mid: '中当たり', small: '小当たり' };
+    uPanel.innerHTML = `
+      <div class="h"><b>管理</b><span class="a-num">台 #${info.id}</span></div>
+      <div class="grp">
+        <span>次の抽選</span>
+        <div class="a-seg" style="grid-template-columns:repeat(4,1fr)">
+          ${[['off', '切'], ['jackpot', 'JP'], ['mid', '中'], ['small', '小']].map(([v, l]) => `<button data-force="${v}" class="${force === v ? (v === 'off' ? 'on neutral' : 'on') : ''}">${l}</button>`).join('')}
+        </div>
+        <div class="note">${force === 'off' ? '入れると、次にチャッカーへ入った抽選が 1 回だけ当たる' : `<span class="force-on">入っています</span>。次の抽選が 1 回だけ${label[force]}になる`}</div>
+      </div>
+      <div class="grp">
+        <span>設定</span>
+        <div class="a-seg num" style="grid-template-columns:repeat(6,1fr)">
+          ${[1, 2, 3, 4, 5, 6].map((s) => `<button data-setting="${s}" class="${a.setting === s ? 'on' : ''}">${s}</button>`).join('')}
+        </div>
+      </div>
+      <dl>
+        ${GAMES.pusher.state(info).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}
+      </dl>
+      <div class="note">G か Esc で閉じて、台に戻る</div>`;
+    return true;
+  }
+
+  uPanel.addEventListener('click', async (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    b.blur();
+    let res = null;
+    if (b.dataset.force) res = await post('pusherAdmin:force', { mode: b.dataset.force === 'off' ? null : b.dataset.force });
+    else if (b.dataset.setting) res = await post('pusherAdmin:setting', { setting: +b.dataset.setting });
+    if (res && res.ok && res.info && window.PusherApp) window.PusherApp.applyInfo(res.info);
+  });
+
+  window.PusherAdminPanel = { render: renderPusherPanel };
+
   // =====================================================================
   // ブラウザで見るための見本（?preview&admin）
   // =====================================================================
@@ -483,14 +540,17 @@
   };
   if (PREVIEW && Q.has('admin')) {
     window.addEventListener('load', () => open({
-      games: [{ name: 'slot', label: 'パチスロ 夜祭', settings: true, defaultSetting: 1 }, { name: 'pachi', label: 'パチンコ 宵花火', settings: true, defaultSetting: 1 }],
+      games: [{ name: 'slot', label: 'パチスロ 夜祭', settings: true, defaultSetting: 1 }, { name: 'pachi', label: 'パチンコ 宵花火', settings: true, defaultSetting: 1 }, { name: 'pusher', label: 'コインプッシャー', settings: true, defaultSetting: 1 }],
       defaultSetting: 1,
       unpaid: Q.has('unpaid') ? { count: 2, total: 12400000 } : null,
-      select: Q.has('pachi') ? 8 : null,
+      select: Q.has('pachi') ? 8 : Q.has('pusher') ? 12 : null,
       machines: [
         { id: 8, game: 'pachi', label: 'パチンコ 宵花火', x: -1202.0, y: -1563.8, z: 4.6, h: 35, dist: 4.5, setting: 3, busy: true, seatName: '佐藤 花子', lamp: true,
           data: { total: 2210, kakuhen: 7, normal: 5, since: 64, history: [{ t: 'kakuhen', g: 31, r: 10 }, { t: 'kakuhen', g: 12, r: 4 }, { t: 'normal', g: 402, r: 4 }, { t: 'kakuhen', g: 88, r: 4 }, { t: 'normal', g: 251, r: 10 }, { t: 'kakuhen', g: 143, r: 4 }] },
           state: { mode: 'kakuhen', jitanLeft: 0, hold: 3, spin: { stage: 'none', hit: false }, jackpot: null } },
+        { id: 12, game: 'pusher', label: 'コインプッシャー', x: -1203.1, y: -1564.6, z: 4.6, h: 35, dist: 4.6, setting: 2, busy: true, seatName: '鈴木 一郎', lamp: true,
+          data: { total: 4210, paid: 4066, jackpot: 1, mid: 6, small: 31, since: 318, pool: 100, history: [{ t: 'mid', g: 402 }, { t: 'jackpot', g: 1180 }, { t: 'mid', g: 96 }, { t: 'mid', g: 733 }, { t: 'mid', g: 251 }] },
+          state: { hold: 2, queue: 84, pool: 100, coins: 238, running: true, jp: true, tail: false, spin: null } },
         { id: 3, game: 'slot', label: 'パチスロ 夜祭', x: -1201.4, y: -1563.2, z: 4.6, h: 35, dist: 4.2, setting: 4, busy: true, seatName: '山田 太郎', lamp: true,
           data: { total: 1834, big: 6, reg: 4, since: 142, history: [{ t: 'big', g: 88 }, { t: 'reg', g: 301 }, { t: 'big', g: 46 }, { t: 'big', g: 412 }, { t: 'reg', g: 157 }, { t: 'big', g: 233 }, { t: 'reg', g: 19 }, { t: 'big', g: 264 }] },
           state: { mode: 'normal', carried: 'big', bonusPay: 0, lamp: true } },

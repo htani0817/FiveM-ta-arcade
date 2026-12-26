@@ -22,6 +22,7 @@ end
 --   targetOptions(id)  台の ox_target に足す選択肢
 --   lampLight          ランプの明かり（Config.Slot.LampLight の形。無ければ光らせない）
 --   forceClose()       キャラクターの切り替えのとき。座っていたら画面を閉じて立つ（任意）
+--   onSpawn(m) / onDespawn(m)  台を置いた後・消す前（台のほかに物を出すゲームが使う。任意）
 function AC.registerGame(name, mod) AC.games[name] = mod end
 
 ---------------------------------------------------------------------------
@@ -43,6 +44,8 @@ end
 local openMachineInAdmin -- 前方宣言
 
 local function despawn(m)
+    local mod = AC.games[m.game]
+    if m.obj and mod and mod.onDespawn then mod.onDespawn(m) end
     if m.obj and DoesEntityExist(m.obj) then
         exports.ox_target:removeLocalEntity(m.obj)
         DeleteEntity(m.obj)
@@ -81,6 +84,7 @@ local function spawn(m)
         onSelect = function() openMachineInAdmin(id) end,
     }
     exports.ox_target:addLocalEntity(obj, options)
+    if mod.onSpawn then mod.onSpawn(m) end
 end
 
 local function setMachines(list)
@@ -310,6 +314,7 @@ local function adminPayload(extra)
         -- ゲームごとの数字（管理画面の表示に使う）
         bonusEnd = { big = Config.Slot.Bonus.big.endPay, reg = Config.Slot.Bonus.reg.endPay },
         pachi = { price = Config.Pachi.BallPrice },
+        pusher = { price = Config.Pusher.CoinPrice },
         -- 払い戻せずに残っている分（件数と合計）
         unpaid = lib.callback.await('ta-arcade:admin:unpaid', false),
     }

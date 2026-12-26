@@ -39,8 +39,15 @@ Config.Games = {
         settings = true,
         defaultSetting = 1,
     },
+    pusher = {
+        label = 'コインプッシャー',
+        model = `ta_pusher_machine`, -- 椅子は無い（立って遊ぶ）
+        width = 0.90,
+        settings = true,
+        defaultSetting = 1,
+    },
 }
-Config.GameOrder = { 'slot', 'pachi' }
+Config.GameOrder = { 'slot', 'pachi', 'pusher' }
 
 ---------------------------------------------------------------------------
 -- パチスロ（slot）
@@ -162,3 +169,37 @@ Config.Pachi.SitScenario = 'PROP_HUMAN_SEAT_CHAIR_MP_PLAYER'
 
 -- 大当たり中・確変中・時短中の台は周りの人からも光って見える（台から見た位置・色・強さ）
 Config.Pachi.LampLight = { offset = vec3(0.0, -0.30, 1.75), color = { 255, 120, 60 }, range = 1.8, intensity = 6.0 }
+
+---------------------------------------------------------------------------
+-- コインプッシャー（pusher）
+---------------------------------------------------------------------------
+Config.Pusher = {}
+
+-- お金（現金で直接遊ぶ）
+Config.Pusher.CoinPrice = 50000   -- コイン1枚の値段（円）
+Config.Pusher.LendUnit = 10       -- 持ち枚数が無いときに現金から借りる数（10枚 = 50万円）
+Config.Pusher.MaxCoins = 1000     -- 持ち枚数の上限。超えたら CashOutUnit 枚ぶん余裕ができるまで現金で受け取る
+Config.Pusher.CashOutUnit = 100
+Config.Pusher.DropInterval = 1000 -- 投入の間隔（ミリ秒）。サーバーでも確かめる
+Config.Pusher.IdleLimit = 180     -- これだけ投入が無ければ、精算して席を空ける（秒）
+
+-- 盤面の寸法と釘・チャッカーの並びは shared/pusher_field.lua（変えたら台の模型も作り直す）
+-- 当たる割合・降ってくる枚数・ジャックポットの積み立ては server/pusher_lottery.lua
+-- 払い出しの割合の目安は README の表（tests/pusher-rtp.lua で計算）
+
+-- データカウンターに残す当たり（ジャックポットと中当たり）の数
+Config.Pusher.HistorySize = 10
+
+-- 近くの 1 台は、盤面のコインを 1 枚ずつ本物の位置に出す。その距離（メートル）。ほかの台は「コインの山」の模型を出す
+Config.Pusher.WatchDistance = 12.0
+
+-- 遊んでいる間に立つ場所（台から見た位置）
+Config.Pusher.StandOffset = vec3(0.0, -1.0, 0.0)
+-- 遊んでいる間のカメラ（台から見た位置・見る先・画角）。near が寄り、wide が引き。V キーで切り替える
+Config.Pusher.Camera = {
+    near = { pos = vec3(0.0, -0.78, 1.50), look = vec3(0.0, 0.15, 1.20), fov = 47.0 },
+    wide = { pos = vec3(0.0, -1.55, 1.62), look = vec3(0.0, 0.05, 1.32), fov = 52.0 },
+}
+
+-- ジャックポットの払い出し中の台は周りの人からも光って見える（台から見た位置・色・強さ）
+Config.Pusher.LampLight = { offset = vec3(0.0, -0.45, 2.05), color = { 255, 170, 70 }, range = 2.4, intensity = 7.0 }
