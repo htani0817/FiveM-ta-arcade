@@ -6,6 +6,7 @@
 <link rel="stylesheet" href="hud.css">
 <link rel="stylesheet" href="pachi.css">
 <link rel="stylesheet" href="pusher.css">
+<link rel="stylesheet" href="crane.css">
 <link rel="stylesheet" href="admin.css">
 </head>
 <body>
@@ -124,11 +125,50 @@
   </div>
 </div>
 
+<!-- クレーンゲーム -->
+<div id="craneHud" class="hud hidden">
+  <aside id="craneAdmin" class="play-admin hidden" aria-label="管理"></aside>
+  <div class="win hidden" id="crWin"></div>
+  <div class="stock"><span>この台の景品</span><ul class="cr-list" id="crStock"></ul></div>
+  <div class="bar">
+    <div class="main">
+      <div class="cell"><span>1 回の料金</span><b id="crPrice">¥0</b></div>
+      <div class="cell" id="crCashCell"><span>現金</span><b id="crCash">¥0</b></div>
+      <div class="cell state"><span>状態</span><b id="crState">待機中</b></div>
+      <div class="cell time" id="crTimeCell"><span>残り時間</span><b id="crTime">—</b><div class="gauge"><i id="crGauge"></i></div></div>
+      <div class="cell"><span>取れたカプセル</span><b id="crGot">0</b></div>
+    </div>
+    <div class="keys">
+      <span class="act"><kbd>Space</kbd><i id="crAct">遊ぶ</i></span>
+      <span class="aim"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>アームを動かす</span>
+      <span id="crLeft"><kbd>Q</kbd>左から見る</span>
+      <span id="crRight"><kbd>E</kbd>右から見る</span>
+      <span class="mute"><kbd>M</kbd>音</span>
+      <span class="admin-key hidden"><kbd>G</kbd>管理</span>
+      <span><kbd>Backspace</kbd>終わる</span>
+    </div>
+  </div>
+</div>
+
+<!-- クレーンゲームのデータ（台の前で見る） -->
+<div id="craneData" class="hud-data hidden">
+  <div class="pd" role="dialog" aria-label="台のデータ">
+    <div class="top"><span>クレーンゲーム <span id="crdId">#0</span></span><span>1 回 <b id="crdPrice">¥0</b></span></div>
+    <dl id="crdList"></dl>
+    <div class="ttl">この台の景品</div>
+    <ul class="cr-list" id="crdStock"></ul>
+    <div class="ttl">最近取れた景品（取れるまでの回数）</div>
+    <ol id="crdHist"></ol>
+    <button>閉じる（Esc）</button>
+  </div>
+</div>
+
 <script src="hud.js"></script>
 <script src="slot.js"></script>
 <script src="pachi_times.js"></script>
 <script src="pachi.js"></script>
 <script src="pusher.js"></script>
+<script src="crane.js"></script>
 <script src="admin.js"></script>
 </body>
 </html>

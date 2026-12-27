@@ -39,6 +39,7 @@ end
 --   onDrop(src)           切断・キャラクターの切り替えのとき（座っていたら精算する）
 --   onStop()              リソースの停止のとき（座っている全員を精算する）
 --   warmup(step)          起動時の先回りの計算（任意）
+--   resetData(m)          管理画面の「データを消す」の後のデータ（任意。無ければ emptyData）
 --   beforeSave(m)         DB に書く直前に、中の状態を m.data に写す（任意。写すのは書くときだけでよい）
 function A.registerGame(name, mod)
     A.games[name] = mod
@@ -250,7 +251,9 @@ lib.callback.register('ta-arcade:admin:reset', function(src, id)
     if not adminOnly(src) then return { ok = false } end
     local m = A.machines[tonumber(id)]
     if not m then return { ok = false, reason = 'この台はありません' } end
-    m.data = A.games[m.game].emptyData()
+    local mod = A.games[m.game]
+    -- 数字のほかに残す物（クレーンの景品と料金）があるゲームは resetData で決める
+    m.data = mod.resetData and mod.resetData(m) or mod.emptyData()
     A.saveMachine(m)
     return { ok = true, row = adminRow(m) }
 end)

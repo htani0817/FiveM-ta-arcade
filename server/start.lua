@@ -78,6 +78,18 @@ CreateThread(function()
             KEY `citizenid` (`citizenid`)
         )
     ]])
+    -- 渡せなかった景品（アイテム）の預かり。次にクレーンゲームの前に立ったときに渡す（server/crane.lua）
+    MySQL.query.await([[
+        CREATE TABLE IF NOT EXISTS `ta_arcade_prizes` (
+            `id` INT NOT NULL AUTO_INCREMENT,
+            `citizenid` VARCHAR(64) NOT NULL,
+            `name` VARCHAR(64) NOT NULL,
+            `count` INT NOT NULL,
+            `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (`id`),
+            KEY `citizenid` (`citizenid`)
+        )
+    ]])
     migrateOldTables()
 
     local rows = MySQL.query.await('SELECT * FROM ta_arcade_machines') or {}

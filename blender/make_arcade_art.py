@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-# スロット NEON SEVENS とパチンコ NOVA DROP の絵の元を Blender で描く（ネオン管の立体文字・リールの図柄・側面の絵）
+# スロット NEON SEVENS・パチンコ NOVA DROP・クレーン NEON CLAW の絵の元を Blender で描く（ネオン管の立体文字・リールの図柄・側面の絵）
 #   blender -b --python make_arcade_art.py [-- 名前,名前…]   … tex/src/*.png を描く
-#   このあと make_slot_textures.py と make_pachi_textures.py が組み合わせてアトラスにする
+#   このあと make_slot_textures.py・make_pachi_textures.py・make_crane_textures.py が組み合わせてアトラスにする
 import bpy, bmesh, math, os, random, sys
 from mathutils import Euler, Matrix, Vector
 
@@ -392,6 +392,72 @@ for r, m, w, tx, ty in ((8.0, CYAN, 0.16, 68, 12), (8.6, VIOLET, 0.13, 74, -22),
     add(RINGS, tube([(r * math.cos(a), r * math.sin(a), 0) for a in (k * math.pi / 64 for k in range(128))], w, cyclic=True), Euler((math.radians(tx - 40), math.radians(ty), 0)).to_matrix().to_4x4(), (m,))
 add(RINGS, ball(4.6, 96), mats=(STEEL,))
 
+LC = group("logo_crane")
+sign(LC, "NEON", 12.4, -10.1, 0, FACE_B, CYAN, 1.05)
+sign(LC, "CLAW", 12.4, 10.1, 0, mat("facep", (0.42, 0.004, 0.10), 0.0, 0.25, 0.4, coat=1.0), PINK, 1.05)
+
+CAPS = group("caps")  # カプセルの山と、1 つつかみ上げた爪
+SHELL = {}
+
+
+def shell(col):
+    m = mat("shell", col, 0.0, 0.03, 0.5)
+    b = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    b.inputs["Transmission Weight"].default_value = 1.0
+    b.inputs["IOR"].default_value = 1.12
+    return m
+
+
+def half(sign_, r0, r1, n=48):
+    a = [math.pi / 2 * k / 12 for k in range(13)]
+    prof = [(r1 * math.cos(t), r1 * math.sin(t)) for t in a] + [(r0 * math.cos(t), r0 * math.sin(t)) for t in reversed(a)]
+    me = lathe([(max(x, 0.0002), y * sign_) for x, y in prof], n)
+    return me
+
+
+COLS = ((0.95, 0.02, 0.10), (0.0, 0.30, 0.95), (0.98, 0.42, 0.01), (0.10, 0.75, 0.20), (0.45, 0.05, 0.95))
+CLEAR = shell((0.96, 0.98, 1.0))
+TOPS = half(1, 0.94, 1.0)
+TOPS.materials.append(CLEAR)
+BOTS = []
+for c in COLS:
+    me = half(-1, 0.94, 1.0)
+    me.materials.append(shell(c))
+    BOTS.append(me)
+RIMM = [tube([(1.0 * math.cos(a), 1.0 * math.sin(a), 0) for a in (k * math.pi / 32 for k in range(64))], 0.035, cyclic=True) for _ in COLS]
+for me, c in zip(RIMM, COLS):
+    me.materials.append(mat("rim", c, 0.0, 0.25, 0.5, coat=1.0))
+BOXM = mat("prize", (1.0, 0.62, 0.12), 0.9, 0.25)
+
+
+def capsule(m, i):
+    for me in (TOPS, BOTS[i % 5], RIMM[i % 5]):
+        add(CAPS, me, m)
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=0.82)
+    bmesh.ops.bevel(bm, geom=bm.edges[:], offset=0.06, segments=2, affect="EDGES")
+    me = bpy.data.meshes.new("b")
+    bm.to_mesh(me)
+    bm.free()
+    add(CAPS, me, m, (BOXM,))
+
+
+k = 0
+for layer, (z, y0) in enumerate(((-8.6, -3.5), (-6.1, -1.2), (-3.9, 1.6), (-9.6, -7.0))):
+    for i in range(-5, 6):
+        m = Matrix.Translation(((i + 0.5 * (layer % 2)) * 3.05 + rnd.uniform(-.2, .2), y0 + rnd.uniform(-.5, .5), z + rnd.uniform(-.35, .35)))
+        capsule(m @ Euler([rnd.uniform(-1.1, 1.1) for _ in range(3)]).to_matrix().to_4x4() @ Matrix.Scale(1.52, 4), k)
+        k += 1
+HELD = Matrix.Translation((0, -1.5, 1.6)) @ Matrix.Scale(2.0, 4)
+capsule(HELD @ Euler((0.35, -0.45, 0)).to_matrix().to_4x4(), 0)
+hub = lathe([(0.001, 6.9), (0.5, 6.9), (0.5, 6.0), (1.5, 5.7), (1.7, 5.2), (1.7, 4.3), (1.2, 3.9), (0.001, 3.9)], 48)
+add(CAPS, hub, Matrix.Translation((0, -1.5, 1.6)), (CHROME,))
+add(CAPS, tube([(0, 0, 6.8), (0, 0, 12)], 0.16), Matrix.Translation((0, -1.5, 1.6)), (STEEL,))
+for j in range(3):
+    a = math.radians(200 + 120 * j)
+    pts = bez((1.4, 4.5), (3.6, 3.6), (3.6, -0.4), (1.2, -2.0), 28)
+    add(CAPS, tube([(q * math.cos(a), q * math.sin(a), z) for q, z in pts], 0.24), Matrix.Translation((0, -1.5, 1.6)), (CHROME,))
+
 ALL = [c for c in sc.collection.children]
 
 
@@ -467,6 +533,8 @@ SHOTS = {  # 名前: (見せる物, カメラ, 横の見える幅, 大きさ, �
     "fall": (FALL, (0, -40, 0), 17, (1000, 2000), 0.10, -0.2),
     "balls": (BALLS, (0, -40, 0), 17, (1000, 2000), 0.12, -0.1),
     "rings": (RINGS, (0, -44, 0), 21, (1100, 1100), None, 0.0),
+    "logo_crane": (LC, (0, -44, -3), 42, (2048, 560), None, 0.0),
+    "caps": (CAPS, (0, -44, 5), 25, (1600, 1600), None, 0.3),
 }
 want = sys.argv[sys.argv.index("--") + 1].split(",") if "--" in sys.argv else SHOTS
 for n in want:
@@ -475,7 +543,7 @@ for n in want:
     for c in ALL:
         c.hide_render = c is not g
     for o in NEON:
-        o.hide_render = g not in (BIG, FALL, BALLS, RINGS)
+        o.hide_render = g not in (BIG, FALL, BALLS, RINGS, CAPS)
     cam = bpy.data.cameras.new(n)
     o = bpy.data.objects.new(n, cam)
     sc.collection.objects.link(o)

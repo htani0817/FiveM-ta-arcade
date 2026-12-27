@@ -1,4 +1,4 @@
--- ta-arcade クライアントの共通部分: ゲームの世界の中の台そのもので遊ぶための道具（スロットとパチンコが使う）
+-- ta-arcade クライアントの共通部分: ゲームの世界の中の台そのもので遊ぶための道具（スロット・パチンコ・クレーンゲームが使う）
 --   近くの台だけ、動く部品（自分の画面だけの置物）を出して動かす。周りの人が遊んでいる台も、サーバーから届く便りで同じように動く
 --   席に着く・カメラを寄せる・立つ
 local AC = ArcadeClient
@@ -114,6 +114,7 @@ end
 --   off(v)        部品を消す
 --   state(v, p)   サーバーから届いた今の状態を写す
 --   tick(v, dt, seen)  動かす（dt は秒。seen = 画面に見えている）
+--   around        true なら、横や後ろから見えているときも動かす（四方がガラスの台）
 function St.game(name, mod) games[name] = mod end
 
 function St.get(id) return active[id] end
@@ -201,6 +202,7 @@ end)
 -- 台が画面に入っていて、正面の側から見ているか
 local function seen(v, cam)
     if not IsEntityOnScreen(v.m.obj) then return false end
+    if v.mod.around then return true end
     local fr = v.fr
     return (cam.x - fr.x) * fr.s - (cam.y - fr.y) * fr.c > 0.0
 end
@@ -233,6 +235,7 @@ end)
 ---------------------------------------------------------------------------
 
 local function aimCam(s, dt)
+    if s.o.cam then return s.o.cam(s, dt) end
     -- 寄りと引きの間をなめらかに動かす。止まっている間は何もしない
     local want = s.wide and 1.0 or 0.0
     if s.zoom == want then return end
@@ -258,7 +261,7 @@ local function standUp()
         ClearPedTasks(ped)
         local m = AC.machines[s.id]
         if m and m.obj then
-            -- 椅子の後ろに降ろす
+            -- 椅子の後ろ（立って遊ぶ台は正面）に降ろす
             local o = s.o.conf.StandOffset
             local p = GetOffsetFromEntityInWorldCoords(m.obj, o.x, o.y, o.z)
             SetEntityCoords(ped, p.x, p.y, p.z, false, false, false, false)
@@ -286,7 +289,7 @@ local function leaveSeat()
     if not res then
         AC.notify(('サーバーから返事がありません。%sはサーバーに残っていて、あとで精算されます'):format(s.o.unit), 'error')
     elseif res.yen and res.yen > 0 then
-        AC.notify(('精算しました（%s を受け取りました）'):format(AC.yen(res.yen)), 'success')
+        AC.notify((s.o.paid or '精算しました（%s を受け取りました）'):format(AC.yen(res.yen)), 'success')
     end
 end
 
@@ -306,7 +309,7 @@ local function control(s, dt)
     end
     local now = GetGameTimer()
     if now < s.ready then return end -- カメラが台に着くまで
-    if IsDisabledControlJustPressed(0, 0) then s.wide = not s.wide end
+    if not s.o.cam and IsDisabledControlJustPressed(0, 0) then s.wide = not s.wide end
     if IsDisabledControlJustPressed(0, 244) then SendNUIMessage({ action = 'hud:mute' }) end
     if s.admin and IsDisabledControlJustPressed(0, 47) then
         s.panel = true
@@ -328,6 +331,8 @@ end
 
 -- o: game = ゲームの名前、conf = Config のその台の節、unit = 台に残る物の呼び名（知らせに使う）
 --    open(s, info) 画面に渡す値、control(s, dt, now) 操作、stay(s) いま立てない理由（任意）
+--    cam(s, dt) カメラを自分で動かす台だけ（任意。無ければ conf.Camera の near / wide を V で切り替える）、paid = お金が戻ったときの知らせ（任意）
+--    conf.Stand があれば座らず、その動きで台の前に立つ
 function St.play(id, o)
     local m = AC.machines[id]
     if not m or not m.obj or AC.busy then return end
@@ -357,7 +362,13 @@ function St.play(id, o)
     }
     local c = o.conf.SitOffset
     local p = GetOffsetFromEntityInWorldCoords(m.obj, c.x, c.y, c.z)
-    TaskStartScenarioAtPosition(cache.ped, o.conf.SitScenario, p.x, p.y, p.z, m.heading, 0, true, true)
+    if o.conf.Stand then
+        SetEntityCoords(cache.ped, p.x, p.y, p.z, false, false, false, false)
+        SetEntityHeading(cache.ped, m.heading)
+        TaskStartScenarioInPlace(cache.ped, o.conf.Stand, 0, true)
+    else
+        TaskStartScenarioAtPosition(cache.ped, o.conf.SitScenario, p.x, p.y, p.z, m.heading, 0, true, true)
+    end
     s.cam = CreateCam('DEFAULT_SCRIPTED_CAMERA', true)
     SetCamNearClip(s.cam, 0.03)
     seated, sitting = s, nil
