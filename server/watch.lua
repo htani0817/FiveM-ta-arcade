@@ -2,7 +2,7 @@
 -- ゲームの処理に watch = { range = メートル, state = function(m) 今の状態 end } があるゲームだけが使う
 local A = Arcade
 
-local MAX_PER_PLAYER = 10 -- 1 人が同時に見られる台の数（クライアントはスロット 6・パチンコ 1 まで）
+local MAX_PER_PLAYER = 10 -- 1 人が同時に見られる台の数（クライアントはスロット 6・パチンコ 1・クレーンゲーム 2 まで）
 local AGAIN_MS = 400      -- 同じ台を頼み直せる間隔
 
 local watching = {} -- [src] = { [台の id] = 頼んだ時刻 }

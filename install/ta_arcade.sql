@@ -24,3 +24,14 @@ CREATE TABLE IF NOT EXISTS `ta_arcade_unpaid` (
     PRIMARY KEY (`id`),
     KEY `citizenid` (`citizenid`)
 );
+
+-- 渡せなかった景品（クレーンゲームのアイテム）の預かり。次にクレーンゲームの前に立ったときに渡して消す
+CREATE TABLE IF NOT EXISTS `ta_arcade_prizes` (
+    `id` INT NOT NULL AUTO_INCREMENT,
+    `citizenid` VARCHAR(64) NOT NULL,
+    `name` VARCHAR(64) NOT NULL,
+    `count` INT NOT NULL,
+    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `citizenid` (`citizenid`)
+);

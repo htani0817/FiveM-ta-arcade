@@ -5,8 +5,9 @@ const luaparse = require('luaparse');
 const dir = path.join(__dirname, '..');
 const files = ['config.lua', 'shared/slot_engine.lua', 'server/main.lua', 'server/watch.lua', 'server/slot.lua', 'server/start.lua', 'client/main.lua', 'client/stage.lua', 'client/slot.lua',
   'shared/pachi_board.lua', 'server/pachi_physics.lua', 'server/pachi_engine.lua', 'server/pachi.lua', 'client/pachi.lua',
-  'shared/pusher_field.lua', 'server/pusher_lottery.lua', 'server/pusher_start.lua', 'server/pusher.lua', 'client/pusher.lua', 'fxmanifest.lua'];
-const known = new Set(('Config SlotEngine PachiEngine PachiBoard PachiPhysics PusherField PusherLottery PusherStart Arcade ArcadeClient lib cache exports json MySQL GlobalState LocalPlayer source vec2 vec3 vec4 vector3 ' +
+  'shared/pusher_field.lua', 'server/pusher_lottery.lua', 'server/pusher_start.lua', 'server/pusher.lua', 'client/pusher.lua',
+  'shared/crane_physics.lua', 'shared/crane_piles.lua', 'server/crane.lua', 'client/crane.lua', 'fxmanifest.lua'];
+const known = new Set(('Config SlotEngine PachiEngine PachiBoard PachiPhysics PusherField PusherLottery PusherStart CranePhysics CranePiles GetResourceState TaskStartScenarioInPlace Arcade ArcadeClient lib cache exports json MySQL GlobalState LocalPlayer source vec2 vec3 vec4 vector3 ' +
   'print pairs ipairs type tostring tonumber math table string os next select error pcall setmetatable ' +
   'CreateThread Wait GetGameTimer TriggerClientEvent AddEventHandler RegisterNetEvent RegisterCommand RegisterNUICallback ' +
   'GetPlayerPed GetEntityCoords GetPlayerName GetCurrentResourceName IsPlayerAceAllowed ' +
@@ -47,6 +48,19 @@ for (const f of files) {
     if (!ok) { bad++; console.log('位置が違う', k, a, b); }
   }
   console.log('パチンコの部品の位置 OK');
+}
+// クレーンゲームの部品の位置も、模型（blender/crane_stats.json の layout）と同じでなければならない
+{
+  const L = JSON.parse(fs.readFileSync(path.join(dir, 'blender/crane_stats.json'), 'utf8')).layout;
+  const src = fs.readFileSync(path.join(dir, 'client/crane.lua'), 'utf8');
+  const pairs = { STICK: L.stick, BUTTON: L.button, NORMAL: L.normal, PRICE: L.price, TIME: L.time, OUTLET: L.outlet };
+  for (const k in pairs) {
+    const m = src.match(new RegExp('\\b' + k + '\\s*=\\s*(?:vec3\\(|\\{)([^)}]*)[)}]'));
+    const a = m ? (m[1].match(/-?\d+\.?\d*/g) || []).map(Number) : [];
+    const ok = a.length === pairs[k].length && a.every((x, i) => Math.abs(x - pairs[k][i]) < 6e-4);
+    if (!ok) { bad++; console.log('位置が違う', k, a, pairs[k]); }
+  }
+  console.log('クレーンの部品の位置の照合 済み');
 }
 // fxmanifest に書いたファイルがそろっているか
 {

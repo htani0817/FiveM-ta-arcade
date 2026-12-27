@@ -62,6 +62,34 @@
     s.stop(t + dur + 0.02);
   }
 
+  // 鳴らし続ける低い音（モーターなど）。on() で鳴り始め、off() で消える
+  function hum(freq, vol) {
+    let n = null;
+    return {
+      on() {
+        if (n) return;
+        try {
+          const c = audio(), t = c.currentTime, g = c.createGain(), f = c.createBiquadFilter();
+          f.type = 'lowpass';
+          f.frequency.value = freq * 6;
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.exponentialRampToValueAtTime(vol, t + 0.06);
+          const os = [1, 2.02].map((k) => { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = freq * k; o.connect(f); o.start(t); return o; });
+          f.connect(g).connect(master);
+          n = { g, os };
+        } catch (e) { /* 音が出なくても遊べる */ }
+      },
+      off() {
+        if (!n) return;
+        const { g, os } = n, t = ac.currentTime;
+        n = null;
+        g.gain.cancelScheduledValues(t);
+        g.gain.setTargetAtTime(0.0001, t, 0.03);
+        os.forEach((o) => o.stop(t + 0.25));
+      },
+    };
+  }
+
   // 名前で鳴らす。同じ音が一度に重なりすぎないように間を空ける
   function player(table) {
     const lastAt = {};
@@ -156,5 +184,5 @@
 
   addEventListener('message', (e) => { if ((e.data || {}).action === 'hud:mute') toggleMute(); });
 
-  window.Hud = { PREVIEW, $, fmt, post, partial, noise, player, game, banner, showMute };
+  window.Hud = { PREVIEW, $, fmt, post, partial, noise, hum, player, game, banner, showMute };
 })();

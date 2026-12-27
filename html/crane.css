@@ -1,0 +1,33 @@
+/* クレーンゲームだけの表示（景品の一覧・残り時間・取れたときの知らせ）。ほかは hud.css */
+#craneHud .low > b { color: #ff7a66; }
+#craneHud .time { min-width: 150px; }
+#craneHud .time > b { line-height: 22px; }
+#craneHud .gauge { height: 4px; margin-top: 4px; }
+#craneHud.moving .gauge > i { background: var(--amber); }
+#craneHud .low .gauge > i { background: #ff7a66; }
+#craneHud .state { min-width: 230px; }
+#craneHud .keys .aim { opacity: .35; }
+#craneHud.moving .keys .aim { opacity: 1; }
+#craneHud.waiting .keys .act { opacity: .35; }
+
+#craneHud .stock { position: absolute; right: calc(40px * var(--u)); top: 50%; transform: translateY(-50%) scale(var(--u)); transform-origin: 100% 50%; width: 300px; padding: 14px 18px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+#craneHud .stock > span { display: block; font-size: 13px; color: var(--dim); margin-bottom: 8px; }
+.cr-list { list-style: none; }
+.cr-list li { display: flex; align-items: center; justify-content: flex-start !important; gap: 10px; min-height: 34px; font-size: 15px; line-height: 20px !important; }
+.cr-list li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cr-list li > em { font-style: normal; font-size: 13px; color: #a3a8b0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cr-list .blank, .cr-list .none { color: #a3a8b0; }
+#craneHud img, #craneData img { width: 26px; height: 26px; object-fit: contain; flex: none; }
+#craneHud i.yen, #craneHud i.cap, #craneData i.yen, #craneData i.cap { width: 26px; height: 26px; flex: none; display: flex; align-items: center; justify-content: center; font-style: normal; font-size: 14px; font-weight: 600; color: #ffb03a; border-radius: 50%; }
+#craneHud i.cap::before, #craneData i.cap::before { content: ''; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid #8a9099; background: linear-gradient(transparent 46%, #8a9099 46% 54%, transparent 54%); }
+
+#craneHud i.box, #craneData i.box { width: 26px; height: 26px; flex: none; display: flex; align-items: center; justify-content: center; }
+#craneHud i.box::before, #craneData i.box::before { content: ''; width: 60%; height: 60%; box-sizing: border-box; border-radius: 2px; border: 1.5px solid #ffb03a; background: linear-gradient(#ffb03a, #ffb03a) 0 32% / 100% 1.5px no-repeat; }
+#craneHud .win small { display: block; font-size: 15px; font-weight: 400; color: var(--dim); }
+#craneHud .win.prize { font-size: 32px; padding: 14px 40px 16px; border-color: var(--amber); }
+#craneHud .win .got { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 6px 0; }
+#craneHud .win .got img, #craneHud .win .got i { width: 48px; height: 48px; font-size: 26px; }
+
+#craneData .cr-list { max-height: 238px; overflow-y: auto; margin-bottom: 0; }
+#craneData .cr-list::-webkit-scrollbar { width: 8px; }
+#craneData .cr-list::-webkit-scrollbar-thumb { background: #34373d; border-radius: 4px; }

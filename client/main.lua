@@ -362,6 +362,19 @@ RegisterNUICallback('admin:reset', function(data, cb)
     cb(lib.callback.await('ta-arcade:admin:reset', false, data.id) or { ok = false })
 end)
 
+-- クレーンゲームの料金と景品
+RegisterNUICallback('admin:craneItems', function(_, cb)
+    cb(lib.callback.await('ta-arcade:crane:items', false) or { ok = false })
+end)
+
+RegisterNUICallback('admin:cranePrizes', function(data, cb)
+    cb(lib.callback.await('ta-arcade:crane:adminPrizes', false, data.id, { price = data.price, prizes = data.prizes }) or { ok = false })
+end)
+
+RegisterNUICallback('admin:craneRestack', function(data, cb)
+    cb(lib.callback.await('ta-arcade:crane:adminRestack', false, data.id) or { ok = false })
+end)
+
 RegisterNUICallback('admin:remove', function(data, cb)
     cb(lib.callback.await('ta-arcade:admin:remove', false, data.id) or { ok = false })
 end)

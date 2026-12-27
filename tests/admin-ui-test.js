@@ -104,6 +104,107 @@ function check(name, got, want) {
     console.log('shot', path.join(outDir, 'admin.png'));
   }
 
+  // クレーンゲームの料金と景品の編集（見本の台 #21 と #22 を使う。送った中身は Mock の手前で控える）
+  await send('Page.navigate', { url: page + '&crane' });
+  await sleep(1200);
+  const sel = (s) => JSON.stringify('#admin ' + s);
+  const has = (s) => evalJs(`!!document.querySelector(${sel(s)})`);
+  const text = (s) => evalJs(`(document.querySelector(${sel(s)}) || {}).textContent`);
+  const click = async (s) => { await evalJs(`document.querySelector(${sel(s)}).click(); true`); await sleep(60); };
+  const type = async (s, v) => { await evalJs(`(() => { const e = document.querySelector(${sel(s)}); e.focus(); e.value = ${JSON.stringify(v)}; e.dispatchEvent(new Event('input', { bubbles: true })); return true })()`); await sleep(30); };
+  const key = async (k) => { await evalJs(`(document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, bubbles: true, cancelable: true })); true`); await sleep(60); };
+  const rows = () => evalJs(`[...document.querySelectorAll('#admin .a-prize:not(.head)')].map((r) => [r.querySelector('.nm').firstElementChild ? r.querySelector('.nm span').textContent : '現金', (r.querySelector('[data-f=count],[data-f=amount]')).value, r.querySelector('[data-f=qty]').value].join('|'))`);
+  const canSave = () => evalJs(`!document.querySelector('#admin [data-act=savePrizes]').disabled`);
+  const toastText = () => evalJs(`document.getElementById('aToast').textContent`);
+  const first = ['現金|1,000,000|2', '修理キット|3|6', 'ハンバーガー|5|8'];
+
+  check('クレーン: 登録してある景品が並ぶ', await rows(), first);
+  check('クレーン: 変えていなければ保存できない', await canSave(), false);
+
+  await click('[data-act=pickItem]:not([data-i])');
+  await sleep(100);
+  check('追加: 探す欄にカーソルが入る', await evalJs(`document.activeElement.dataset.f`), 'q');
+  await type('[data-f=q]', 'ロック');
+  check('追加: 名前で絞り込める', await evalJs(`[...document.querySelectorAll('#admin [data-act=useItem]')].map((b) => b.dataset.v)`), ['lockpick']);
+  await type('[data-f=q]', 'ありません');
+  check('追加: 無ければそう出る', (await text('[data-part=found]')).includes('見つかりません'), true);
+  await type('[data-f=q]', 'LOCK');
+  await key('Enter');
+  check('追加: Enter で先頭が入る', await rows(), first.concat('ロックピック|1|3'));
+  check('追加: 続けて個数を打てる', await evalJs(`document.activeElement.dataset.f + document.activeElement.dataset.i`), 'count3');
+  check('追加: 一覧に「未保存」が出る', await evalJs(`document.querySelector('#admin .a-row.sel').textContent.includes('未保存')`), true);
+
+  await click('[data-act=addCash]');
+  await type('[data-f=amount][data-i="4"]', '２５０，０００');
+  check('変更: 全角の金額を読める', await canSave(), true);
+  await evalJs(`window.__in = document.activeElement; true`);
+  await type('[data-f=qty][data-i="4"]', '50');
+  check('変更: 入れすぎは止める', [await canSave(), (await text('[data-part=foot]')).includes('多すぎます')], [false, true]);
+  await type('[data-f=qty][data-i="4"]', '');
+  check('変更: 空欄は止める', await canSave(), false);
+  check('変更: 打っている欄を作り直さない', await evalJs(`document.contains(window.__in)`), true);
+  await type('[data-f=qty][data-i="4"]', '1');
+  await click('[data-act=qty][data-i="4"][data-v="1"]');
+  await click('[data-act=qty][data-i="0"][data-v="-1"]');
+  await click('[data-act=qty][data-i="0"][data-v="-1"]');
+  check('変更: ＋と−。1 より下がらない', (await rows()).map((r) => r.split('|')[2]), ['1', '6', '8', '3', '2']);
+
+  await click('[data-act=pickItem][data-i="2"]');
+  await sleep(60);
+  await click('[data-act=useItem][data-v=water]');
+  check('変更: 別のアイテムに替えても個数は残る', (await rows())[2], '水|5|8');
+  await click('[data-act=delPrize][data-i="1"]');
+  check('削除: その行だけ消える', (await rows()).map((r) => r.split('|')[0]), ['現金', '水', 'ロックピック', '現金']);
+
+  await type('[data-f=price]', '99999999');
+  check('料金: 上限より大きいと止める', await canSave(), false);
+  await type('[data-f=price]', '0');
+  check('料金: 0 円（無料）にできる', await canSave(), true);
+  const before = await rows();
+  await click('.a-list [data-act=select][data-id="22"]');
+  check('別の台: 景品なしと出る', [(await rows()).length, (await text('.a-prizes')).includes('景品は入っていません')], [0, true]);
+  await click('.a-list [data-act=select][data-id="21"]');
+  check('別の台: 戻っても書きかけが残る', await rows(), before);
+  await click('[data-act=refresh]');
+  await sleep(100);
+  check('読み込み直しても書きかけが残る', await rows(), before);
+
+  await click('[data-act=pickItem]:not([data-i])');
+  await key('Escape');
+  check('Esc: まず探す欄だけ閉じる', [await has('[data-f=q]'), await evalJs(`document.getElementById('admin').classList.contains('hidden')`)], [false, false]);
+  await key('Escape');
+  check('Esc: 未保存なら 1 回目は閉じない', [await evalJs(`document.getElementById('admin').classList.contains('hidden')`), (await toastText()).includes('保存していない')], [false, true]);
+
+  await click('[data-act=savePrizes]');
+  await sleep(100);
+  check('保存: 保存済みになる', [await canSave(), await rows(), await evalJs(`document.querySelector('#admin [data-f=price]').value`)], [false, before, '0']);
+
+  await click('.a-list [data-act=select][data-id="22"]');
+  await click('[data-act=copyOpen]');
+  await click('[data-act=copyFrom][data-v="21"]');
+  check('コピー: 景品だけ写り、料金はそのまま', [await rows(), await evalJs(`document.querySelector('#admin [data-f=price]').value`)], [before, '50,000']);
+  await type('[data-f=qty][data-i="0"]', '9');
+  await click('.a-list [data-act=select][data-id="21"]');
+  check('コピー: 元の台は変わらない', await rows(), before);
+  await click('.a-list [data-act=select][data-id="22"]');
+  await click('[data-act=undoPrizes]');
+  check('元に戻す: 変更を捨てる', (await rows()).length, 0);
+
+  await click('.a-list [data-act=select][data-id="21"]');
+  await click('[data-act=clearPrizes]');
+  check('すべて外す: 空のまま保存できる', [(await rows()).length, await canSave(), (await text('[data-part=foot]')).includes('すべてが空のカプセル')], [0, true, true]);
+  if (outDir) {
+    fs.mkdirSync(outDir, { recursive: true });
+    await click('[data-act=undoPrizes]');
+    const r = await send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(outDir, 'admin-crane.png'), Buffer.from(r.result.data, 'base64'));
+    await click('[data-act=clearPrizes]');
+  }
+  await click('[data-act=remove]'); await click('[data-act=remove]');
+  await sleep(100);
+  await key('Escape');
+  check('撤去した台の書きかけでは引き止めない', await evalJs(`document.getElementById('admin').classList.contains('hidden')`), true);
+
   console.log(`\n${pass} OK / ${fail} NG`);
   ws.close(); proc.kill();
   process.exit(fail ? 1 : 0);

@@ -310,10 +310,10 @@ def spline(pts, step=0.02):
     return out + [ps[-2]]
 
 
-def tube(b, path, sec, name, side=(1, 0, 0), tile=0.2):
+def tube(b, path, sec, name, side=(1, 0, 0), tile=0.2, mat=0):
     """断面 sec（反時計回りの (横, 上) の列）を 3 次元の線に沿って押し出す。side は断面の横の向き"""
     n, m = len(path), len(sec)
-    u0, v0, u1, v1 = b.R(name, 0)
+    u0, v0, u1, v1 = b.R(name, mat)
     a, rows = Vector(side), []
     for i in range(n):
         d = (path[min(i + 1, n - 1)] - path[max(i - 1, 0)]).normalized()
@@ -328,10 +328,12 @@ def tube(b, path, sec, name, side=(1, 0, 0), tile=0.2):
         dist += L
         for k in range(m):
             f = b.bm.faces.new((rows[i][k], rows[i][(k + 1) % m], rows[i + 1][(k + 1) % m], rows[i + 1][k]))
+            f.material_index = mat
             for lp, (s, t) in zip(f.loops, ((k, t0), (k + 1, t0), (k + 1, t1), (k, t1))):
                 lp[b.uv].uv = (u0 + (u1 - u0) * t, v0 + (v1 - v0) * s / m)
     for r, qs in ((rows[0][::-1], sec[::-1]), (rows[-1], sec)):  # 端のふた
         f = b.bm.faces.new(r)
+        f.material_index = mat
         for lp, q in zip(f.loops, qs):
             lp[b.uv].uv = ((u0 + u1) / 2 + (u1 - u0) * q[0] / tile, (v0 + v1) / 2 + (v1 - v0) * q[1] / tile)
 

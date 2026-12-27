@@ -48,8 +48,15 @@ Config.Games = {
         settings = true,
         defaultSetting = 1,
     },
+    crane = {
+        label = 'クレーンゲーム NEON CLAW',
+        model = `ta_crane_machine`, -- 立って遊ぶので椅子は無い
+        width = 1.10,
+        settings = true, -- 設定 1〜6 はアームの握力
+        defaultSetting = 3,
+    },
 }
-Config.GameOrder = { 'slot', 'pachi', 'pusher' }
+Config.GameOrder = { 'slot', 'pachi', 'pusher', 'crane' }
 
 ---------------------------------------------------------------------------
 -- スロット（slot）
@@ -234,3 +241,41 @@ Config.Pusher.AimPadSpeed = 0.45
 
 -- ジャックポットの払い出し中の台は周りの人からも光って見える（台から見た位置・色・強さ）
 Config.Pusher.LampLight = { offset = vec3(0.0, -0.45, 2.05), color = { 255, 170, 70 }, range = 2.4, intensity = 7.0 }
+
+---------------------------------------------------------------------------
+-- クレーンゲーム（crane）
+---------------------------------------------------------------------------
+Config.Crane = {}
+
+-- 料金（現金）と景品は台ごとに管理画面（/arcadeadmin）で決める。ここは台を置いたときの料金（円）
+Config.Crane.DefaultPrice = 100000
+
+Config.Crane.MoveTime = 30   -- アームを動かせる時間（秒）。過ぎるとその場で下りる
+Config.Crane.IdleLimit = 180 -- これだけ遊ばなければ、台の前から離れる（秒）
+Config.Crane.HistorySize = 10 -- データに残す、取れた景品の数
+
+-- 取れやすさ（設定ごとの握力）とカプセルの数・大きさは shared/crane_physics.lua の P.Grip・P.Geo
+-- 確率での当たり外れは無い。狙いの正確さと、カプセルの重なり方の計算だけで決まる（目安は README の表）
+
+-- 近くの台は、カプセルを 1 個ずつ本物の位置に出す。その距離（メートル）と台の数。ほかの台は動かないカプセルの模型を出す
+Config.Crane.WatchDistance = 12.0
+Config.Crane.WatchMax = 2
+
+-- 立つ場所（台から見た位置。台の正面）と、立っている間の動き
+Config.Crane.SitOffset = vec3(0.0, -0.98, 0.0)
+Config.Crane.Stand = 'PROP_HUMAN_ATM'
+Config.Crane.StandOffset = vec3(0.0, -1.05, 0.0)
+
+-- 遊んでいる間のカメラ（台から見た位置・見る先・画角）。front = 正面、side = 横（右側。左は左右を反対にして使う）
+-- Q・E で左右の横へ回り込み、マウスでその間の好きな所から覗き込める
+Config.Crane.Camera = {
+    front = { pos = vec3(0.0, -1.18, 1.52), look = vec3(0.0, 0.0, 1.16), fov = 50.0 },
+    side = { pos = vec3(0.54, -0.02, 1.30), look = vec3(0.0, 0.0, 1.16), fov = 64.0 },
+}
+-- 覗き込みの速さ。マウス（動かした量に掛ける）と、コントローラー（いっぱいに倒したとき、正面から横まで行く速さ／秒）
+Config.Crane.LookSpeed = 0.035
+Config.Crane.LookPadSpeed = 1.1
+
+-- 景品が取れた台は、しばらく周りの人からも光って見える（台から見た位置・色・強さ）と、その長さ（秒）
+Config.Crane.LampLight = { offset = vec3(0.0, -0.50, 2.00), color = { 90, 220, 255 }, range = 2.2, intensity = 6.0 }
+Config.Crane.LampTime = 8
