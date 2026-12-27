@@ -1,4 +1,4 @@
--- server/*.lua を FiveM の疑似環境で動かすテスト（fengari / Lua 5.3）
+-- server/*.lua を FiveM の疑似環境で動かすテスト（wasmoon / Lua 5.4）
 -- node lua-run.js test-server.lua
 local pass, fail = 0, 0
 local function ok(cond, msg)
@@ -39,7 +39,12 @@ function Wait() if coroutine.isyieldable() then coroutine.yield() end end
 local clientEvents = {}
 function TriggerClientEvent(name, target, ...) clientEvents[#clientEvents + 1] = { name = name, target = target, args = { ... } } end
 local handlers = {}
-function AddEventHandler(name, fn) handlers[name] = fn end
+function AddEventHandler(name, fn)
+  local old = handlers[name]
+  handlers[name] = old and function(...) old(...); fn(...) end or fn
+end
+local serverNet = {}
+function RegisterNetEvent(name, fn) serverNet[name] = fn end
 local online = { [1] = true, [2] = true }
 function GetPlayerName(s) return online[tonumber(s)] and ('player' .. s) or nil end
 function GetCurrentResourceName() return 'ta-arcade' end
@@ -119,6 +124,7 @@ src('config.lua')()
 src('shared/slot_engine.lua')()
 SlotEngine.warmup = function() end -- テストでは先回りの計算を省く（必要な分だけ都度計算される）
 src('server/main.lua')()
+src('server/watch.lua')()
 src('server/slot.lua')()
 src('server/start.lua')()
 local E = SlotEngine

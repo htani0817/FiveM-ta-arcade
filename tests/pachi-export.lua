@@ -1,6 +1,5 @@
 -- 盤面（shared/pachi_board.lua）と、物理計算で出した玉の軌道の見本を JSON で出す
--- node lua-run.js pachi-export.lua board   > ../blender/tex/pachi_board.json   （テクスチャ用。盤面だけ）
--- node lua-run.js pachi-export.lua sample  > ../design/pachi_sample.js         （画面の見本 ?preview&pachi 用。盤面と軌道）
+-- node lua-run.js pachi-export.lua board   > ../blender/tex/pachi_board.json   （モデルとテクスチャ用。盤面だけ）
 -- node lua-run.js pachi-export.lua paths 40 55 > 軌道だけ（釘を直すときに絵にして見る用。強さ 40 から 55 まで）
 -- node lua-run.js pachi-export.lua exact  … 盤面を桁を落とさずに出す（tests/pachi-physics.js が読む）
 -- node lua-run.js pachi-export.lua det 30 … 決まった乱数で 30 玉の軌道を出す（tests/pachi-physics-check.js が JavaScript 版と比べる）
@@ -77,17 +76,5 @@ elseif mode == 'paths' then
   for p = p0, p1 do powers[#powers + 1] = p end
   print(ser({ board = B.export(), shots = shots(ARGS[4] or 'normal', powers, tonumber(ARGS[5]) or 6) }))
 else
-  local left, right = {}, {}
-  for p = 20, 60, 4 do left[#left + 1] = p end
-  for p = 84, 100, 4 do right[#right + 1] = p end
-  local all = {}
-  for p = 0, 100, 10 do all[#all + 1] = p end
-  print('// tests/pachi-export.lua が作る。台の画面の見本（html/index.html?preview&pachi）だけが読む。リソースには入れない')
-  print('window.PACHI_SAMPLE = ' .. ser({
-    board = B.export(),
-    normal = shots('normal', all, 10),
-    support = shots('support', right, 24),
-    jackpot = shots('jackpot', right, 24),
-    aim = shots('normal', left, 14),
-  }) .. ';')
+  error('使い方: pachi-export.lua board|paths|exact|det')
 end

@@ -3,7 +3,7 @@ const fs = require('fs'), path = require('path');
 module.paths.push(process.env.NODE_MODULES || '');
 const luaparse = require('luaparse');
 const dir = path.join(__dirname, '..');
-const files = ['config.lua', 'shared/slot_engine.lua', 'server/main.lua', 'server/slot.lua', 'server/start.lua', 'client/main.lua', 'client/slot.lua',
+const files = ['config.lua', 'shared/slot_engine.lua', 'server/main.lua', 'server/watch.lua', 'server/slot.lua', 'server/start.lua', 'client/main.lua', 'client/stage.lua', 'client/slot.lua',
   'shared/pachi_board.lua', 'server/pachi_physics.lua', 'server/pachi_engine.lua', 'server/pachi.lua', 'client/pachi.lua',
   'shared/pusher_field.lua', 'server/pusher_lottery.lua', 'server/pusher_start.lua', 'server/pusher.lua', 'client/pusher.lua', 'fxmanifest.lua'];
 const known = new Set(('Config SlotEngine PachiEngine PachiBoard PachiPhysics PusherField PusherLottery PusherStart Arcade ArcadeClient lib cache exports json MySQL GlobalState LocalPlayer source vec2 vec3 vec4 vector3 ' +
@@ -14,7 +14,7 @@ const known = new Set(('Config SlotEngine PachiEngine PachiBoard PachiPhysics Pu
   'DrawLightWithRange SetNuiFocus SendNUIMessage ClearPedTasks SetEntityCoords SetEntityCoordsNoOffset TaskStartScenarioAtPosition ' +
   'IsEntityDead IsPedRagdoll IsPedInAnyVehicle SetEntityAlpha SetEntityCollision GetEntityHeading DisableControlAction ' +
   'IsDisabledControlPressed IsDisabledControlJustPressed SetModelAsNoLongerNeeded ' +
-  'SetEntityRotation SetEntityVisible SetEntityLocallyInvisible DisableAllControlActions EnableControlAction CreateCam SetCamCoord PointCamAtCoord SetCamFov SetCamNearClip RenderScriptCams DestroyCam TaskStandStill CreateRuntimeTxd CreateRuntimeTextureFromImage IsEntityOnScreen GetFinalRenderedCamCoord GetWorldCoordFromScreenCoord GetScreenCoordFromWorldCoord GetDisabledControlNormal IsUsingKeyboard GetAspectRatio DrawRect IsNuiFocused IsPauseMenuActive DrawTexturedPoly DrawSpritePoly Citizen TriggerServerEvent ' +
+  'SetEntityRotation SetEntityVisible SetEntityLocallyInvisible DisableAllControlActions EnableControlAction CreateCam SetCamCoord PointCamAtCoord SetCamFov SetCamNearClip RenderScriptCams DestroyCam CreateRuntimeTxd CreateRuntimeTextureFromImage IsEntityOnScreen GetFinalRenderedCamCoord GetWorldCoordFromScreenCoord GetScreenCoordFromWorldCoord GetDisabledControlNormal IsUsingKeyboard GetAspectRatio DrawRect IsNuiFocused IsPauseMenuActive DrawTexturedPoly DrawSpritePoly CreateDui DestroyDui GetDuiHandle IsDuiAvailable SendDuiMessage CreateRuntimeTextureFromDuiHandle SetTimeout GetResourceKvpInt SetResourceKvpInt Citizen TriggerServerEvent ' +
   'fx_version game lua54 name description author version ui_page files data_file shared_scripts client_scripts server_scripts dependencies').split(/\s+/));
 let bad = 0;
 for (const f of files) {
@@ -33,5 +33,25 @@ for (const f of files) {
   })(ast.body);
   if (globals.size) bad++;
   console.log(f, 'OK', globals.size ? '未知のグローバル: ' + [...globals].join(', ') : '');
+}
+
+// パチンコの部品の位置は、模型（blender/pachi_stats.json の layout）とクライアントで同じでなければならない
+{
+  const L = JSON.parse(fs.readFileSync(path.join(dir, 'blender/pachi_stats.json'), 'utf8')).layout;
+  const src = fs.readFileSync(path.join(dir, 'client/pachi.lua'), 'utf8');
+  const nums = (name) => { const m = src.match(new RegExp('^local ' + name + ' = (.*)$', 'm')); return m ? (m[1].split('--')[0].replace(/x0|x1|z0|z1/g, '').match(/-?\d+\.?\d*/g) || []).map(Number) : []; };
+  const pairs = { MILL: L.windmill.flat(), WING: L.wing.flat(), DOOR: L.door, HANDLE: L.handle };
+  for (const k in pairs) {
+    const a = nums(k), b = pairs[k];
+    const ok = a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) < 6e-4);
+    if (!ok) { bad++; console.log('位置が違う', k, a, b); }
+  }
+  console.log('パチンコの部品の位置 OK');
+}
+// fxmanifest に書いたファイルがそろっているか
+{
+  const src = fs.readFileSync(path.join(dir, 'fxmanifest.lua'), 'utf8').replace(/--.*$/gm, '');
+  for (const [, f] of src.matchAll(/'([\w/.-]+\.(?:lua|js|css|html|ytyp|png|sql))'/g)) if (!fs.existsSync(path.join(dir, f))) { bad++; console.log('fxmanifest のファイルが無い', f); }
+  for (const f of fs.readdirSync(path.join(dir, 'html'))) if (/\.(js|css|html)$/.test(f) && !src.includes('html/' + f) && !src.includes('html/*')) { bad++; console.log('fxmanifest に載っていない', f); }
 }
 process.exit(bad ? 1 : 0);

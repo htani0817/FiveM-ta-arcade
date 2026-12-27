@@ -43,10 +43,10 @@ function check(name, got, want) {
   // 一覧がスクロールするよう、台を 24 台にして開き直す（ゲームから開いた時と同じ action: 'admin'）
   await evalJs(`(() => {
     const machines = [];
-    for (let i = 1; i <= 24; i++) machines.push({ id: i, game: 'slot', label: 'パチスロ 夜祭', x: i, y: 0, z: 0, h: 0, dist: i * 3, setting: (i % 6) + 1, busy: false, lamp: i % 5 === 0,
+    for (let i = 1; i <= 24; i++) machines.push({ id: i, game: 'slot', label: 'スロット NEON SEVENS', x: i, y: 0, z: 0, h: 0, dist: i * 3, setting: (i % 6) + 1, busy: false, lamp: i % 5 === 0,
       data: { total: 100 * i, big: i % 4, reg: i % 3, since: 10 * i, history: [{ t: 'big', g: 80 + i }, { t: 'reg', g: 200 - i }] },
       state: { mode: 'normal', carried: null, bonusPay: 0, lamp: false } });
-    window.postMessage({ action: 'admin', machines, games: [{ name: 'slot', label: 'パチスロ 夜祭', settings: true }], defaultSetting: 1 }, '*');
+    window.postMessage({ action: 'admin', machines, games: [{ name: 'slot', label: 'スロット NEON SEVENS', settings: true }], defaultSetting: 1 }, '*');
     return true;
   })()`);
   await sleep(600);

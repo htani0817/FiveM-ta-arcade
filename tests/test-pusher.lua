@@ -535,6 +535,10 @@ local function clientPart()
       end,
       GetOffsetFromEntityInWorldCoords = function(_, x, y, z) return vec3(x, y, z + 10) end,
       GetEntityCoords = function() return pedPos[src] end,
+      -- 座る・立つ
+      TaskStartScenarioAtPosition = function(ped, name, x, y, z, h, _, sit, warp) me.sit = { ped = ped, name = name, pos = vec3(x, y, z), h = h, sit = sit, warp = warp } end,
+      ClearPedTasks = function() if me.sit then me.sit = nil; me.cleared = (me.cleared or 0) + 1 end end,
+      SetEntityCoords = function(ped, x, y, z) me.warp = { ped = ped, pos = vec3(x, y, z), seated = me.sit ~= nil } end,
       IsDisabledControlPressed = function(_, k) return keys[k] == true end,
       IsDisabledControlJustPressed = function(_, k) if keys['j' .. k] then keys['j' .. k] = nil; return true end return false end,
       -- マウスとカメラ（16:9 の針穴カメラ。画面の座標は左上が 0,0）
@@ -607,6 +611,13 @@ local function clientPart()
   CreateThread(function() opts[1].onSelect() end)
   run(1500)
   ok(M(id).seat == 1 and a.AC.busy, 'ox_target から遊び始められる')
+  do -- 椅子に座る
+    local s, o = a.sit, C.SitOffset
+    ok(s and s.ped == 1 and s.name == C.SitScenario and s.sit and s.warp and s.h == 30.0 and #(s.pos - vec3(o.x, o.y, o.z + 10)) < 1e-6, '椅子の座面に、台を向いて座る')
+    local g = Config.Games.pusher
+    ok(g.chair and g.chairOffset.x == o.x and g.chairOffset.y == o.y, '座る位置が椅子の真上にある')
+    ok(not a.warp and not b.sit, '見ている人は座らない')
+  end
   local opened
   for _, m in ipairs(a.nui) do if m.action == 'pusher:open' then opened = m end end
   ok(opened and opened.info.balls == 0 and opened.price == PRICE, '画面が開く')
@@ -690,6 +701,10 @@ local function clientPart()
   end
   a.keys['j177'] = true; run(1500)
   ok(M(id).seat == nil and not a.AC.busy and a.nui[#a.nui].action ~= nil, 'Backspace で精算して立つ')
+  do
+    local w, o = a.warp, C.StandOffset
+    ok(not a.sit and w and not w.seated and #(w.pos - vec3(o.x, o.y, o.z + 10)) < 1e-6 and o.y < C.SitOffset.y - 0.4, '立つと、椅子の後ろに降りる')
+  end
   untilRest(id); run(3000)
   ok(a.count('ta_pusher_coin') == #M(id).state.st.coins, '止まった後のコインの数が合う（' .. a.count('ta_pusher_coin') .. '/' .. #M(id).state.st.coins .. '）')
   ok(b.count('ta_pusher_coin') == #M(id).state.st.coins, '見ている人の側も合う')
@@ -714,6 +729,16 @@ local function clientPart()
   for _, p in pairs(a.props) do if p.model ~= 'ta_pusher_machine' then left = left + 1 end end
   ok(left == 0, '台を片付けると、押し板もコインも残らない（' .. left .. '）')
   a.AC.machines[id] = nil
+  do -- 遊んでいる最中に台が片付いた
+    a.spawn(id); run(2000)
+    local cleared = a.cleared or 0
+    CreateThread(function() opts[1].onSelect() end); run(1500)
+    ok(a.sit and M(id).seat == 1, '立った後に、もう一度座れる')
+    a.warp = nil
+    a.reg.onDespawn(a.AC.machines[id]); a.AC.machines[id] = nil
+    run(2500)
+    ok(not a.sit and a.cleared == cleared + 1 and not a.warp and not a.AC.busy, '遊んでいる最中に台が片付いても、座ったまま残らない')
+  end
   pedPos[2] = NEAR; run(2000)
   b.events.onResourceStop('ta-arcade'); clientNet = {}
   ok(b.count('ta_pusher_coin') == 0 and orbs(b) == 0, '停止するとコインと玉が消える')

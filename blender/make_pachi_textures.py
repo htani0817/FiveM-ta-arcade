@@ -1,246 +1,306 @@
 # -*- coding: utf-8 -*-
-# パチンコ台「宵花火」のテクスチャを作る（Pillow）
-# py -3 make_pachi_textures.py  → blender/tex/ta_pachi_atlas.dds と確認用の .png、場所の表 pachi_layout.json
-# 盤面の絵は、盤面の定義（shared/pachi_board.lua を書き出した tex/pachi_board.json）から描く。先に書き出しておくこと
+# パチンコ NOVA DROP のテクスチャを作る（numpy と Pillow）。立体の絵は make_arcade_art.py が描いた tex/src/*.png を使う
+#   py -3.13 make_pachi_textures.py
+# 出力: tex/ta_pachi_art_d|n|s.dds … 印刷した絵（側板・操作盤）
+#       tex/ta_pachi_board_d.dds   … 盤面の板（後ろから薄く光る透明な板）
+#       tex/ta_pachi_glow_d.dds    … 光る面（看板・下の絵・液晶の待機画面・飾りのランプ・札）
+#       tex/ta_pachi_mtl_d|n|s.dds … 金属・樹脂（make_pusher_textures.py を先に走らせておく）
+#       tex/pachi_uv.json          … アトラスの中の場所。build_pachi.py が UV に使う
+# 盤面の並びは tex/pachi_board.json（tests/pachi-export.lua が shared/pachi_board.lua から作る）を読む
 import json, math, os
-from PIL import Image, ImageDraw, ImageFont
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, "tex")
-os.makedirs(OUT, exist_ok=True)
+from texkit import *
 
-FONT_B = "C:/Windows/Fonts/arialbd.ttf"
-FONT_J = "C:/Windows/Fonts/YuGothB.ttc"
-
-GOLD, GOLD_HI, GOLD_LO = (217, 166, 64, 255), (246, 217, 138, 255), (122, 90, 20, 255)
-SHU, AI = (232, 69, 44, 255), (127, 184, 255, 255)
-LACQUER = (7, 6, 11, 255)
+uv = {}
+BLUE, VIOLET, PINK, WHITE = (70, 170, 255), (160, 110, 255), (255, 110, 170), (238, 241, 248)
+BD = json.load(open(os.path.join(TEX, "pachi_board.json"), encoding="utf-8"))
 
 
-def font(path, size):
-    try:
-        return ImageFont.truetype(path, size)
-    except OSError:
-        return ImageFont.load_default()
+def neon(im, draw_fn, col, r=14, k=1.6):
+    """ネオン管の線（白い芯と色のにじみ）。draw_fn(d, 色, 太さの倍率) で線を引く"""
+    ly = Image.new("RGBA", im.size, (*col, 0))
+    d = ImageDraw.Draw(ly)
+    draw_fn(d, (*col, 255), 1.0)
+    draw_fn(d, (*(int(c + (255 - c) * 0.75) for c in col), 255), 0.45)
+    bloom(im, ly, 0, 0, r, k, 60)
+    over(im, ly, 0, 0)
 
 
-# ---------------------------------------------------------------------------
-# アトラス 1024x1024。場所は pachi_layout.json に書き、build_pachi.py が UV に使う
-# ---------------------------------------------------------------------------
-A = Image.new("RGBA", (1024, 1024), (20, 16, 28, 255))
-layout = {}
-
-
-def put(name, im, x, y):
-    A.alpha_composite(im, (x, y))
-    layout[name] = [x, y, im.width, im.height]
+def shadowed(im, g, x, y, r=40, k=0.9, lo=150, t=0.95):
+    drop_shadow(im, g, x, y, r, 1.0)
+    bloom(im, g, x, y, r, k, lo)
+    over(im, tone(g, t), x, y)
 
 
 # ---------------------------------------------------------------------------
-# 盤面 512x560（台の窓 0.50m x 0.547m に貼る）
-# 釘・風車・入賞口の並びは shared/pachi_board.lua のもの。tests/ で
-#   node lua-run.js pachi-export.lua board > ../blender/tex/pachi_board.json
-# として書き出した JSON を読む（サーバーの物理計算・台の画面と同じ並びになる）
+# 印刷した絵
 # ---------------------------------------------------------------------------
-BD = json.load(open(os.path.join(OUT, "pachi_board.json"), encoding="utf-8"))
-BW, BH = 512, 560
-K = BW / float(BD["W"])           # 盤面の定義（幅 560）からの倍率
-CX, CY, R = BD["cx"], BD["cy"], BD["R"]
-LCD = (BD["lcd"]["x"], BD["lcd"]["y"], BD["lcd"]["w"], BD["lcd"]["h"])
-PK = BD["pocket"]
+art = Sheet(uv, "art", 2048, 1024 * 2, INK)
 
 
-def bx(x):
-    return BW / 2 + (x - CX) * K
+# 側板: 左右の面で前後が入れ替わるので、絵は中央に寄せる
+def side_art():
+    W, H = 800, 1960
+    im = two_glow(W, H, (W * .5, H * .30, 620, (18, 36, 104)), (W * .45, H * .80, 640, (64, 18, 92)))
+    f = pic("balls", W * 1.06, crop=False)
+    over(im, tone(fade(f, [(0, 0), (.14, .5), (.25, .35), (.42, .35), (.60, 1), (1, 1)]), 0.85), -W * .03, H - f.height)
+    for name, w, y in (("rings", 520, 330), ("logo_pachi", 500, 1235)):
+        g = pic(name, w)
+        g = g.resize((g.width, round(g.height * 1123 / 920)), Image.LANCZOS)
+        x = (W - g.width) // 2
+        shadowed(im, g, x, y, 26)
+    return im
 
 
-def by(y):
-    return BH / 2 + (y - CY) * K
+art.put("side", side_art(), 0, 0)
 
 
-board = Image.new("RGBA", (BW, BH), LACQUER)
-d = ImageDraw.Draw(board)
-# 四隅の金の筋
-for i in range(1, 6):
-    o = i * 9 * K
-    for (x, y, sx, sy) in ((0, 0, 1, 1), (BW, 0, -1, 1), (0, BH, 1, -1), (BW, BH, -1, -1)):
-        d.line((x + sx * o, y, x, y + sy * o), fill=(217, 166, 64, 80), width=1)
-# 宵の空（外から中へ明るく）
-rr = R * K
-for i in range(60, 0, -1):
-    t = i / 60.0
-    c = (int(8 + (38 - 8) * (1 - t) ** 1.5), int(11 + (48 - 11) * (1 - t) ** 1.5), int(32 + (110 - 32) * (1 - t) ** 1.5), 255)
-    r = rr * t
-    cy = by(CY) - 55 * K * (1 - t)
-    d.ellipse((bx(CX) - r, cy - r, bx(CX) + r, cy + r), fill=c)
-# 遠くの花火
-sky = Image.new("RGBA", (BW, BH), (0, 0, 0, 0))
-ds = ImageDraw.Draw(sky)
-for (x, y, r, col, n) in ((92, 218, 58, SHU, 18), (476, 196, 62, GOLD_HI, 20), (170, 486, 52, AI, 16), (330, 470, 40, SHU, 12)):
-    for i in range(n):
-        a = 2 * math.pi * i / n
-        x0, y0 = bx(x) + math.cos(a) * r * K * 0.25, by(y) + math.sin(a) * r * K * 0.25
-        x1, y1 = bx(x) + math.cos(a) * r * K, by(y) + math.sin(a) * r * K
-        ds.line((x0, y0, x1, y1), fill=col[:3] + (80,), width=2)
-        ds.ellipse((x1 - 2, y1 - 2, x1 + 2, y1 + 2), fill=col[:3] + (120,))
-mask = Image.new("L", (BW, BH), 0)
-ImageDraw.Draw(mask).ellipse((bx(CX) - rr, by(CY) - rr, bx(CX) + rr, by(CY) + rr), fill=255)
-board.paste(Image.alpha_composite(board, sky), (0, 0), mask)
-d = ImageDraw.Draw(board)
-# 外レール
-d.ellipse((bx(CX) - rr, by(CY) - rr, bx(CX) + rr, by(CY) + rr), outline=GOLD, width=6)
-r2 = (BD["wall"] - 17) * K
-d.arc((bx(CX) - r2, by(CY) - r2, bx(CX) + r2, by(CY) + r2), 144, 204, fill=GOLD_LO, width=2)
-# 返しゴム
-rb = BD["rubber"]
-d.ellipse((bx(rb["x"]) - rb["r"] * K, by(rb["y"]) - rb["r"] * K, bx(rb["x"]) + rb["r"] * K, by(rb["y"]) + rb["r"] * K), fill=(58, 58, 64, 255), outline=(119, 119, 127, 255))
-# 釘
-for n in BD["nails"]:
-    x, y = bx(n["x"]), by(n["y"])
-    d.ellipse((x - 3, y - 3, x + 3, y + 3), fill=(201, 149, 46, 255))
-    d.ellipse((x - 2, y - 2, x, y), fill=(255, 243, 196, 255))
-# 風車
-for w in BD["windmills"]:
-    x, y, r = bx(w["x"]), by(w["y"]), w["r"] * K * 1.5
-    for k in range(4):
-        a = math.pi / 2 * k + 0.4
-        d.polygon([(x, y), (x + math.cos(a) * r, y + math.sin(a) * r), (x + math.cos(a + 0.7) * r * 0.6, y + math.sin(a + 0.7) * r * 0.6)], fill=SHU)
-    d.ellipse((x - 3, y - 3, x + 3, y + 3), fill=(255, 243, 196, 255))
-# アウト口
-o = PK["out"]
-d.ellipse((bx(o["x"]) - (o["w"] - 6) * K, by(o["y"] - 2) - 8, bx(o["x"]) + (o["w"] - 6) * K, by(o["y"] - 2) + 8), fill=(0, 0, 0, 255), outline=GOLD_LO, width=2)
-# 一般入賞口
-for g in PK["general"]:
-    d.polygon([(bx(g["x"] - 10), by(g["y"] - 3)), (bx(g["x"] + 10), by(g["y"] - 3)), (bx(g["x"] + 7), by(g["y"] + 9)), (bx(g["x"] - 7), by(g["y"] + 9))], fill=(63, 191, 106, 255))
-# ヘソ
-h = PK["heso"]
-d.polygon([(bx(h["x"] - 12), by(h["y"] - 4)), (bx(h["x"] + 12), by(h["y"] - 4)), (bx(h["x"] + 8), by(h["y"] + 12)), (bx(h["x"] - 8), by(h["y"] + 12))], fill=SHU)
-d.ellipse((bx(h["x"]) - 7, by(h["y"] - 2) - 3, bx(h["x"]) + 7, by(h["y"] - 2) + 3), fill=(18, 6, 10, 255))
-# 電チュー（閉じた形）
-dn = PK["denchu"]
-d.line((bx(dn["x"] - 8), by(dn["y"] + 4), bx(dn["x"] - 3), by(dn["y"] - 12)), fill=(74, 90, 138, 255), width=4)
-d.line((bx(dn["x"] + 8), by(dn["y"] + 4), bx(dn["x"] + 3), by(dn["y"] - 12)), fill=(74, 90, 138, 255), width=4)
-d.rectangle((bx(dn["x"] - 10), by(dn["y"]), bx(dn["x"] + 10), by(dn["y"] + 11)), fill=(42, 53, 102, 255))
-# アタッカー（閉じた形）
-at = PK["attacker"]
-d.rectangle((bx(at["x"] - at["w"]), by(at["y"] - at["h"]), bx(at["x"] + at["w"]), by(at["y"] + at["h"])), fill=(43, 32, 16, 255), outline=(109, 83, 32, 255), width=2)
-# 液晶（奇数の 7 が揃った形で止めておく）と屋根
-lx, ly, lw, lh = bx(LCD[0]), by(LCD[1]), LCD[2] * K, LCD[3] * K
-for i in range(int(lh)):
-    t = i / lh
-    d.line((lx, ly + i, lx + lw, ly + i), fill=(int(6 + 14 * t), int(10 + 18 * t), int(30 + 42 * t), 255))
-for k in range(30):
-    sx, sy = lx + (k * 97 % 233) / 233.0 * lw, ly + (k * 53 % 101) / 101.0 * lh * 0.6
-    d.point((sx, sy), fill=(255, 255, 255, 200))
-d.rectangle((lx, ly, lx + lw, ly + lh), outline=GOLD, width=3)
-for sg in BD.get("segments", []):
-    d.line((bx(sg[0]), by(sg[1]), bx(sg[2]), by(sg[3])), fill=GOLD, width=5)
-cw, ch = 62 * K, 86 * K
-for i in range(3):
-    cx0 = lx + lw / 2 + (i - 1) * 72 * K - cw / 2
-    cy0 = ly + lh / 2 - ch / 2 - 2
-    d.rectangle((cx0, cy0, cx0 + cw, cy0 + ch), fill=(5, 6, 15, 170), outline=(246, 217, 138, 130), width=2)
-    d.text((cx0 + cw / 2, cy0 + ch / 2), "7", font=font(FONT_B, int(66 * K)), fill=(255, 122, 99, 255), anchor="mm")
-# 保留の玉（消えた形）
-for i in range(4):
-    hx0 = bx(CX) + (i - 1.5) * 25 * K
-    hy0 = by(LCD[1] + LCD[3] + 19)
-    d.ellipse((hx0 - 7, hy0 - 7, hx0 + 7, hy0 + 7), fill=(23, 28, 58, 255), outline=(65, 74, 133, 255))
-put("board", board, 0, 0)
+# 操作盤の印刷: 0.576 m × 0.231 m。1 mm = 2 px（描くときは 4 px）。奥が上
+def deck_art():
+    W, H = 1152 * 2, 462 * 2
+    im = two_glow(W, H, (W * .22, H * .4, 760, (12, 26, 66)), (W * .80, H * .5, 760, (38, 14, 58)), (13, 14, 18))
+    d = ImageDraw.Draw(im)
+    for y, c in ((44, BLUE), (H - 44, VIOLET)):
+        neon(im, lambda d, q, s: d.line([(60, y), (W - 60, y)], fill=q, width=max(1, int(8 * s))), c, 16)
+    X = lambda x: W / 2 + x * 4000
+    f = font(F_JP, 52)
+    for x, t in ((0.170, "チャンスボタン"), (-0.225, "玉の投入皿")):
+        if x > 0:
+            spaced(d, (X(x), H - 100), t, f, 4, fill=WHITE)
+    return down(im)
+
+
+art.put("deck", deck_art(), 808, 0)
+
+
+def nose_art():
+    W, H = 1152 * 2, 72 * 2
+    im = vgrad(W, H, [(0, (22, 52, 150)), (0.5, (16, 38, 118)), (1, (10, 20, 66))])
+    m = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(m)
+    for y in (22, H - 22):
+        d.rectangle([0, y - 3, W, y + 3], fill=255)
+    im.paste(SILVER, (0, 0), m)
+    return down(im), down(m)
+
+
+im, g = nose_art()
+art.put("nose", im, 808, 470, metal=g)
+art.save("ta_pachi_art", relief=True)
+
 
 # ---------------------------------------------------------------------------
-# データカウンターの画面 256x128
+# 盤面の板。絵の範囲は盤面の中心から上下左右 278.67 px（0.209 m）
 # ---------------------------------------------------------------------------
-dc = Image.new("RGBA", (256, 128), (4, 3, 6, 255))
-d = ImageDraw.Draw(dc)
-for i, (lbl, val) in enumerate((("現在", "64"), ("確変", "7"), ("通常", "5"), ("総回転", "2210"))):
-    x = 32 + i * 64
-    d.text((x, 34), lbl, font=font(FONT_J, 15), fill=(169, 159, 140, 255), anchor="mm")
-    d.text((x, 78), val, font=font(FONT_B, 26 if len(val) < 4 else 20), fill=(255, 59, 47, 255), anchor="mm")
-d.rectangle((0, 0, 255, 127), outline=(80, 64, 30, 255), width=3)
-put("counter", dc, 512, 0)
+HALF = 0.209 / 0.00075
 
-# ハンドルの頭 128x128（銀の輪と朱の芯）
-hd = Image.new("RGBA", (128, 128), (36, 30, 24, 255))
-d = ImageDraw.Draw(hd)
-for r in range(64, 0, -1):
-    t = r / 64.0
-    v = int(90 + 130 * (1 - abs(t - 0.75) * 4)) if t > 0.5 else 0
-    c = (v, v, v, 255) if t > 0.5 else (int(140 + 92 * (1 - t * 2)), int(31 + 38 * (1 - t * 2)), int(6 + 38 * (1 - t * 2)), 255)
-    d.ellipse((64 - r, 64 - r, 64 + r, 64 + r), fill=c)
-put("handle", hd, 768, 0)
 
-# 皿の玉 128x128（銀の玉を並べる）
-bl = Image.new("RGBA", (128, 128), (24, 20, 14, 255))
-d = ImageDraw.Draw(bl)
-for row in range(8):
-    for col in range(9):
-        x, y = col * 16 - (8 if row % 2 else 0), row * 16
-        d.ellipse((x, y, x + 15, y + 15), fill=(109, 113, 128, 255))
-        d.ellipse((x + 1, y + 1, x + 12, y + 12), fill=(207, 210, 218, 255))
-        d.ellipse((x + 3, y + 3, x + 7, y + 7), fill=(255, 255, 255, 255))
-put("balls", bl, 896, 0)
+def board():
+    N = 3072
+    k = N / (2 * HALF)
+    P = lambda x, y: ((x - BD["cx"] + HALF) * k, (y - BD["cy"] + HALF) * k)
+    c = N / 2
+    im = two_glow(N, N, (N * .22, N * .30, 1140, (12, 58, 128)), (N * .80, N * .74, 1200, (76, 24, 118)), (5, 7, 18))
+    im = rays(im, c, N * .42, 36, (.5, .7, 1.3), 1500, 26)
+    # 星とぼけた玉
+    a = np.asarray(im).astype(np.float32)
+    n = rng.integers(1, N - 1, (700, 2))
+    for x, y in n:
+        a[y - 1:y + 1, x - 1:x + 1] += rng.uniform(40, 170)
+    im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGB")
+    f = pic("balls", N * .96, crop=False).filter(ImageFilter.GaussianBlur(9))
+    over(im, tone(f, 0.38, 0.55), N * .02, -N * .02)
+    # 液晶のまわりを回る光の輪（傾いた楕円）
+    L = BD["lcd"]
+    lc = P(L["x"] + L["w"] / 2, L["y"] + L["h"] / 2)
+    for ang, rx, ry, col, w in ((-18, 236, 150, BLUE, 22), (14, 228, 172, VIOLET, 22), (62, 214, 176, PINK, 16)):
+        t = np.linspace(0, 2 * math.pi, 240)
+        q = math.radians(ang)
+        x, y = np.cos(t) * rx * k, np.sin(t) * ry * k
+        pts = [(lc[0] + u * math.cos(q) - v * math.sin(q), lc[1] + u * math.sin(q) + v * math.cos(q)) for u, v in zip(x, y)]
+        neon(im, lambda d, c, s: d.line(pts, fill=c, width=max(2, int(w * s)), joint="curve"), tuple(int(v * .70) for v in col), 34, 0.8)
+    # 案内の矢印（右打ちの道）と、入賞口の札
+    d = ImageDraw.Draw(im)
+    for i in range(3):
+        x, y = P(494, 206 + i * 15)
+        s = 5.2 * k
+        neon(im, lambda d, c, t: d.line([(x - s, y - s * .6), (x, y + s * .3), (x + s, y - s * .6)], fill=c, width=max(2, int(16 * t)), joint="curve"), PINK, 12, 1.2)
+    # 円の外（黒い樹脂の角）
+    m = Image.new("L", (N, N), 255)
+    r = (BD["wall"] + 3) * k
+    ImageDraw.Draw(m).ellipse([c - r, c - r, c + r, c + r], fill=0)
+    cor = vgrad(N, N, [(0, (20, 21, 28)), (1, (12, 12, 17))])
+    im.paste(cor, (0, 0), m)
+    d = ImageDraw.Draw(im)
+    # 盤面の縁は少し暗く落とす
+    yy, xx = np.mgrid[0:N, 0:N].astype(np.float32)
+    v = np.clip((np.hypot(xx - c, yy - c) / r - 0.80) / 0.2, 0, 1)
+    v = np.where(np.hypot(xx - c, yy - c) > r, 0, v)[..., None]
+    im = Image.fromarray((np.asarray(im).astype(np.float32) * (1 - 0.45 * v)).astype(np.uint8), "RGB")
+    d = ImageDraw.Draw(im)
+    f = font(F_JP, 50)
+    for (x, y), t in (((-212, -258), "NOVA DROP"), ((212, -258), "TYPE ND-07"), ((206, 261), "18歳未満禁止")):
+        px, py = c + x * k, c + y * k
+        spaced(d, (min(max(px, 230), N - 230), py), t, f, 2, fill=(150, 158, 178))
+    return im.resize((2048, 2048), Image.LANCZOS)
 
-# 名前の板 512x96
-pl = Image.new("RGBA", (512, 96), (13, 20, 48, 255))
-d = ImageDraw.Draw(pl)
-for y in range(96):
-    t = y / 95.0
-    d.line((0, y, 511, y), fill=(int(13 + 14 * t), int(20 + 16 * t), int(48 + 34 * t), 255))
-for (x, col) in ((70, SHU), (442, GOLD_HI)):
-    for i in range(14):
-        a = 2 * math.pi * i / 14
-        d.line((x + math.cos(a) * 9, 48 + math.sin(a) * 9, x + math.cos(a) * 34, 48 + math.sin(a) * 34), fill=col[:3] + (255,), width=2)
-d.text((256, 46), "宵花火", font=font(FONT_J, 54), fill=GOLD_HI, anchor="mm")
-d.rectangle((0, 0, 511, 95), outline=GOLD, width=3)
-put("plate", pl, 512, 128)
 
-# 側面（黒漆に金の細線）256x512
-side = Image.new("RGBA", (256, 512), (0, 0, 0, 255))
-d = ImageDraw.Draw(side)
-for y in range(512):
-    t = y / 511
-    d.line((0, y, 255, y), fill=(int(22 + 10 * t), int(18 + 4 * t), int(34 + 12 * t), 255))
-d.rectangle((10, 10, 245, 501), outline=GOLD, width=3)
-d.rectangle((18, 18, 237, 493), outline=(120, 90, 30, 255), width=1)
-put("side", side, 512, 224)
+bs = Sheet(uv, "board", 2048, 2048)
+bs.put("board", board(), 0, 0)
+bs.save("ta_pachi_board")
 
-# 台座の正面（黒に金の枠）256x256
-base = Image.new("RGBA", (256, 256), (14, 12, 18, 255))
-d = ImageDraw.Draw(base)
-d.rectangle((12, 12, 243, 243), outline=GOLD, width=3)
-d.text((128, 128), "宵花火", font=font(FONT_J, 40), fill=(120, 90, 30, 255), anchor="mm")
-put("stand", base, 768, 224)
 
-# 銀（皿・ハンドル）128x64
-chrome = Image.new("RGBA", (128, 64), (0, 0, 0, 255))
-d = ImageDraw.Draw(chrome)
-for y in range(64):
-    v = int(120 + 120 * (1 - abs(y - 20) / 44))
-    d.line((0, y, 127, y), fill=(v, v, v, 255))
-put("chrome", chrome, 768, 480)
+# ---------------------------------------------------------------------------
+# 光る面
+# ---------------------------------------------------------------------------
+glow = Sheet(uv, "glow", 2048, 2048)
 
-# 上のランプ 256x32（7 つに分かれた朱と金）
-lb = Image.new("RGBA", (256, 32), (12, 10, 16, 255))
-d = ImageDraw.Draw(lb)
-for i in range(7):
-    x0 = 6 + i * 35
-    d.rounded_rectangle((x0, 6, x0 + 30, 26), 6, fill=SHU if i % 2 == 0 else GOLD_HI)
-put("lampbar", lb, 768, 544)
 
-# 色の見本（単色の面に使う）64x64 を下に並べる
-swatches = {
-    "black": (12, 10, 16, 255), "lacquer": (26, 21, 38, 255), "gold": GOLD,
-    "goldhi": GOLD_HI, "shu": SHU, "grey": (70, 66, 62, 255),
-    "silver": (190, 190, 195, 255), "dark": (36, 30, 24, 255), "ai": AI,
-    "glass": (10, 14, 34, 255),
-}
-for i, (k, c) in enumerate(swatches.items()):
-    x, y = (i % 16) * 64, 960 - (i // 16) * 64
-    A.alpha_composite(Image.new("RGBA", (64, 64), c), (x, y))
-    layout["sw_" + k] = [x + 16, y + 16, 32, 32]  # 縁を避けて真ん中だけ使う
+# 看板 0.540 m × 0.235 m
+def marquee():
+    W, H = 1200 * 2, 522 * 2
+    im = two_glow(W, H, (W * .28, H * .5, 900, (14, 60, 170)), (W * .76, H * .5, 900, (88, 26, 150)), (6, 6, 18))
+    im = rays(im, W / 2, H / 2, 24, (.6, .7, 1.3), 900, 34)
+    f = pic("balls", W * 1.0, crop=False).filter(ImageFilter.GaussianBlur(5))
+    for y in (-700, -2900):
+        over(im, tone(f, 0.55, 0.55), 0, y)
+    lg = pic("logo_pachi", W * .84)
+    x, y = (W - lg.width) / 2, (H - lg.height) / 2
+    drop_shadow(im, lg, x, y, 60, 1.0)
+    shadowed(im, lg, x, y, 36, 0.8, 170, 1.05)
+    return down(im)
 
-A.convert("RGB").save(os.path.join(OUT, "ta_pachi_atlas.png"))
-A.convert("RGB").save(os.path.join(OUT, "ta_pachi_atlas.dds"), pixel_format="DXT1")
-json.dump(layout, open(os.path.join(OUT, "pachi_layout.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-print("ok", len(layout))
+
+glow.put("marquee", marquee(), 0, 0)
+
+
+# 下の光る絵 0.540 m × 0.400 m
+def belly():
+    W, H = 1080 * 2, 800 * 2
+    im = two_glow(W, H, (W * .28, H * .42, 900, (12, 74, 176)), (W * .74, H * .58, 900, (96, 26, 160)), (5, 6, 16))
+    im = rays(im, W / 2, H * .5, 30, (.6, .8, 1.3), 1000, 40)
+    f = pic("balls", W * 1.0, crop=False).filter(ImageFilter.GaussianBlur(3))
+    over(im, tone(f, 0.75), 0, -300)
+    b = pic("rings", W * .74)
+    x, y = (W - b.width) / 2, (H - b.height) / 2
+    drop_shadow(im, b, x, y, 80, 1.0)
+    shadowed(im, b, x, y, 50, 1.0)
+    return down(im)
+
+
+glow.put("belly", belly(), 0, 530)
+
+
+# 液晶の待機画面（近くの台では、この上に動く画面を貼る）。見える範囲 220 × 126 px
+def lcd_idle():
+    W, H = 880 * 2, 504 * 2
+    im = two_glow(W, H, (W * .3, H * .5, 700, (12, 60, 150)), (W * .72, H * .5, 700, (84, 24, 140)), (4, 5, 14))
+    im = rays(im, W / 2, H * .55, 28, (.6, .8, 1.3), 800, 34)
+    f = pic("balls", W, crop=False).filter(ImageFilter.GaussianBlur(4))
+    over(im, tone(f, 0.6, 0.6), 0, -1200)
+    b = pic("rings", W * .50)
+    x, y = (W - b.width) / 2, H * .26
+    shadowed(im, b, x, y, 40, 1.0)
+    lg = pic("logo_pachi", W * .66)
+    x, y = (W - lg.width) / 2, H * .07
+    drop_shadow(im, lg, x, y, 40, 1.0)
+    shadowed(im, lg, x, y, 30, 0.8, 170, 1.05)
+    d = ImageDraw.Draw(im)
+    spaced(d, (W / 2, H * .925), "座ってハンドルを回すと始まります", font(F_JP, 66), 4, fill=(236, 240, 250), stroke_width=8, stroke_fill=(6, 8, 22))
+    return down(im)
+
+
+glow.put("lcd_idle", lcd_idle(), 0, 1340)
+
+X = 1212
+
+
+# 飾りのランプ（消えているときの色。光るときはゲームの中で重ねる）
+def lens(col, w=160, h=200):
+    yy, xx = np.mgrid[0:h * 2, 0:w * 2].astype(np.float32)
+    u, v = xx / (w * 2), yy / (h * 2)
+    rib = 0.80 + 0.20 * np.cos(u * math.pi * 14)
+    t = (np.clip(1 - np.hypot(u - .5, v - .5) * 1.5, 0, 1) ** 1.3 * 0.62 + 0.20) * rib
+    c = np.array(col, np.float32) / 255
+    a = t[..., None] * c + np.clip(t - .62, 0, 1)[..., None] * 1.2
+    return down(Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8), "RGB"))
+
+
+glow.put("lens_b", lens(BLUE), X, 0, 2)
+glow.put("lens_v", lens(VIOLET), X + 166, 0, 2)
+glow.put("lens_p", lens(PINK), X + 332, 0, 2)
+
+
+def crest():
+    W, H = 320 * 2, 76 * 2
+    im = two_glow(W, H, (W * .3, H / 2, 200, (12, 50, 140)), (W * .7, H / 2, 200, (80, 24, 140)), (4, 5, 14))
+    lg = pic("logo_pachi", h=H * .78)
+    shadowed(im, lg, (W - lg.width) / 2, (H - lg.height) / 2, 14, 0.6, 170, 1.05)
+    return down(im)
+
+
+glow.put("crest", crest(), X + 498, 0)
+
+
+def tag(w, h, text, col, size=0.62, bg=INK):
+    im = Image.new("RGB", (w * 2, h * 2), bg)
+    spaced(ImageDraw.Draw(im), (w, h), text, font(F_JP, h * 2 * size), 4, fill=col)
+    return down(im)
+
+
+for i, (n, t) in enumerate((("t_hits", "大当たり"), ("t_balls", "持ち玉"), ("t_spins", "回転数"))):
+    glow.put(n, tag(256, 56, t, (226, 232, 244)), X + i * 262, 210)
+glow.put("window", Image.new("RGB", (64, 64), (5, 6, 9)), X + 750, 80, 8)
+glow.put("lamp", bar(120, 96, [(0, (120, 170, 255)), (0.5, (236, 244, 255)), (1, (120, 170, 255))]), X + 498, 84, 8)
+glow.put("lamp_red", bar(120, 96, [(0, (170, 10, 50)), (0.5, (255, 90, 130)), (1, (170, 10, 50))]), X + 624, 84, 8)
+glow.put("led", bar(800, 24, [(0, (190, 208, 236)), (0.5, (250, 250, 255)), (1, (190, 208, 236))]), X, 280, 6)
+glow.put("led_pink", bar(800, 24, [(0, (110, 40, 230)), (0.5, (196, 150, 255)), (1, (110, 40, 230))]), X, 308, 6)  # この台の左の縁は紫
+glow.put("led_cyan", bar(800, 24, [(0, (0, 130, 230)), (0.5, (140, 226, 255)), (1, (0, 130, 230))]), X, 336, 6)
+glow.put("led_rose", bar(800, 24, [(0, (210, 20, 90)), (0.5, (255, 120, 170)), (1, (210, 20, 90))]), X, 364, 6)
+
+
+# チャンスボタン（丸）
+def push():
+    n = 512
+    yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)
+    r = np.hypot(xx - n / 2, yy - n / 2) / (n / 2)
+    v = 0.26 + 0.50 * np.clip(1 - r, 0, 1) ** 0.7
+    im = Image.fromarray((np.clip(v[..., None] * np.array([1.0, .28, .42]), 0, 1) * 255).astype(np.uint8), "RGB")
+    d = ImageDraw.Draw(im)
+    d.ellipse([n * .08, n * .08, n * .92, n * .92], outline=(236, 130, 160), width=6)
+    d.text((n / 2, n / 2 + 4), "PUSH", font=font(F_HEAVY, 132), fill=(255, 255, 255), anchor="mm", stroke_width=6, stroke_fill=(96, 6, 34))
+    return down(im)
+
+
+glow.put("btn_push", push(), X, 400)
+glow.put("btn_lend", button((20, 110, 60), (120, 236, 160), "球貸", (255, 255, 255)), X + 270, 400)
+glow.put("btn_ret", button((150, 70, 10), (255, 186, 90), "返却", (255, 255, 255)), X + 540, 400)
+
+
+# 入賞口の札（正面から見える小さな板）
+def plate(w, h, text, c0, c1, tc=(255, 255, 255), s=0.62):
+    face = F_HEAVY if text.isascii() else F_JP
+    im = vgrad(w * 2, h * 2, [(0, c0), (0.5, c1), (1, c0)])
+    d = ImageDraw.Draw(im)
+    d.rectangle([5, 5, w * 2 - 6, h * 2 - 6], outline=(255, 255, 255), width=4)
+    f = font(face, h * 2 * s)
+    if f.getlength(text) > w * 2 * .86:
+        f = font(face, h * 2 * s * w * 2 * .86 / f.getlength(text))
+    d.text((w, h + 2), text, font=f, fill=tc, anchor="mm")
+    return down(im)
+
+
+glow.put("p_heso", plate(192, 144, "START", (150, 10, 60), (236, 40, 110)), X, 664)
+glow.put("p_denchu", plate(192, 144, "START", (30, 40, 170), (70, 120, 250)), X + 198, 664)
+glow.put("p_general", plate(192, 144, "入賞", (14, 110, 120), (40, 190, 200)), X + 396, 664)
+glow.put("p_door", plate(768, 116, "ATTACKER", (150, 40, 6), (250, 140, 30), s=0.72), X, 816)
+glow.put("p_attack", plate(768, 64, "大当たり中はここが開きます", (40, 12, 70), (92, 40, 160), s=0.60), X, 940)
+glow.save("ta_pachi_glow")
+
+metal_sheet(uv, "ta_pachi_mtl",
+            label([("NOVA DROP", 60), ("型式 ND-07", 42), ("AC 24V  50/60Hz", 38), ("製造番号 00707", 40)], (150, 152, 156), (28, 28, 30)),
+            label([("ご注意", 68), ("玉は専用のものを", 38), ("お使いください", 38), ("台をたたいたり", 38), ("揺らしたりしないでください", 34), ("18歳未満の利用は禁止", 40)], (214, 216, 220), (26, 27, 30)))
+json.dump(uv, open(os.path.join(TEX, "pachi_uv.json"), "w", encoding="utf-8", newline="\n"), indent=1)
+print("ok")

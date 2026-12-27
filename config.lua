@@ -22,26 +22,28 @@ Config.UiScale = 1.0
 --   width: 「隣にそろえる」ときの台の間隔（メートル）
 Config.Games = {
     slot = {
-        label = 'パチスロ 夜祭',
+        label = 'スロット NEON SEVENS',
         model = `ta_slot_machine`,
-        chair = `ta_slot_chair`,
-        chairOffset = vec3(0.0, -0.80, 0.0),
-        width = 0.62,
+        chair = `ta_pusher_chair`, -- 椅子はどのゲームも同じもの
+        chairOffset = vec3(0.0, -0.98, 0.0),
+        width = 0.66,
         settings = true, -- 設定 1〜6 がある
         defaultSetting = 1,
     },
     pachi = {
-        label = 'パチンコ 宵花火',
+        label = 'パチンコ NOVA DROP',
         model = `ta_pachi_machine`,
-        chair = `ta_slot_chair`, -- 椅子はパチスロと同じもの
-        chairOffset = vec3(0.0, -0.80, 0.0),
-        width = 0.62,
+        chair = `ta_pusher_chair`,
+        chairOffset = vec3(0.0, -0.98, 0.0),
+        width = 0.66,
         settings = true,
         defaultSetting = 1,
     },
     pusher = {
         label = 'コインプッシャー',
-        model = `ta_pusher_machine`, -- 椅子は無い（立って遊ぶ）
+        model = `ta_pusher_machine`,
+        chair = `ta_pusher_chair`,
+        chairOffset = vec3(0.0, -1.02, 0.0),
         width = 0.90,
         settings = true,
         defaultSetting = 1,
@@ -50,7 +52,7 @@ Config.Games = {
 Config.GameOrder = { 'slot', 'pachi', 'pusher' }
 
 ---------------------------------------------------------------------------
--- パチスロ（slot）
+-- スロット（slot）
 ---------------------------------------------------------------------------
 Config.Slot = {}
 
@@ -88,11 +90,22 @@ Config.Slot.LampPreChance = 0.25
 Config.Slot.HistorySize = 10
 
 -- 座った時の体の位置（台から見た位置）と、PROP_HUMAN_SEAT_CHAIR_MP_PLAYER の高さ合わせ
-Config.Slot.SitOffset = vec3(0.0, -0.80, 0.60)
+Config.Slot.SitOffset = vec3(0.0, -0.98, 0.65)
 Config.Slot.SitScenario = 'PROP_HUMAN_SEAT_CHAIR_MP_PLAYER'
+-- 立ったときに降りる位置（椅子の後ろ）
+Config.Slot.StandOffset = vec3(0.0, -1.56, 0.0)
+
+-- 遊んでいる間のカメラ。near = 台に寄る、wide = 台の全体を見る（V で切り替え）
+Config.Slot.Camera = {
+    near = { pos = vec3(0.0, -0.95, 1.42), look = vec3(0.0, -0.255, 1.09), fov = 50.0 },
+    wide = { pos = vec3(0.0, -1.75, 1.45), look = vec3(0.0, -0.255, 1.08), fov = 50.0 },
+}
+
+-- 近くの台のリールや玉を動かす距離（メートル）。周りの人が遊んでいる台も、この距離から動いて見える
+Config.Slot.WatchDistance = 12.0
 
 -- 告知ランプが光っている台は周りの人からも光って見える（台から見た位置・色・強さ）
-Config.Slot.LampLight = { offset = vec3(-0.22, -0.30, 1.15), color = { 255, 90, 40 }, range = 1.6, intensity = 6.0 }
+Config.Slot.LampLight = { offset = vec3(-0.214, -0.32, 1.03), color = { 255, 90, 160 }, range = 1.6, intensity = 6.0 }
 
 ---------------------------------------------------------------------------
 -- パチンコ（pachi）
@@ -164,11 +177,22 @@ Config.Pachi.Time = {
 Config.Pachi.HistorySize = 10
 
 -- 座った時の体の位置（台から見た位置）
-Config.Pachi.SitOffset = vec3(0.0, -0.80, 0.60)
+Config.Pachi.SitOffset = vec3(0.0, -0.98, 0.65)
 Config.Pachi.SitScenario = 'PROP_HUMAN_SEAT_CHAIR_MP_PLAYER'
+-- 立ったときに降りる位置（椅子の後ろ）
+Config.Pachi.StandOffset = vec3(0.0, -1.56, 0.0)
+
+-- 遊んでいる間のカメラ。near = 台に寄る、wide = 台の全体を見る（V で切り替え）
+Config.Pachi.Camera = {
+    near = { pos = vec3(0.0, -0.95, 1.36), look = vec3(0.0, -0.255, 1.17), fov = 50.0 },
+    wide = { pos = vec3(0.0, -1.75, 1.45), look = vec3(0.0, -0.255, 1.12), fov = 50.0 },
+}
+
+-- 近くの台のリールや玉を動かす距離（メートル）。周りの人が遊んでいる台も、この距離から動いて見える
+Config.Pachi.WatchDistance = 12.0
 
 -- 大当たり中・確変中・時短中の台は周りの人からも光って見える（台から見た位置・色・強さ）
-Config.Pachi.LampLight = { offset = vec3(0.0, -0.30, 1.75), color = { 255, 120, 60 }, range = 1.8, intensity = 6.0 }
+Config.Pachi.LampLight = { offset = vec3(0.0, -0.45, 1.80), color = { 90, 190, 255 }, range = 1.8, intensity = 6.0 }
 
 ---------------------------------------------------------------------------
 -- コインプッシャー（pusher）
@@ -193,8 +217,10 @@ Config.Pusher.HistorySize = 10
 -- 近くの 1 台は、盤面のコインを 1 枚ずつ本物の位置に出す。その距離（メートル）。ほかの台は「コインの山」の模型を出す
 Config.Pusher.WatchDistance = 12.0
 
--- 遊んでいる間に立つ場所（台から見た位置）
-Config.Pusher.StandOffset = vec3(0.0, -1.0, 0.0)
+-- 座る位置（台から見た位置。椅子の座面は床から 0.68m）と、座る動き・立ったときに降ろす場所（椅子の後ろ）
+Config.Pusher.SitOffset = vec3(0.0, -1.02, 0.65)
+Config.Pusher.SitScenario = 'PROP_HUMAN_SEAT_CHAIR_MP_PLAYER'
+Config.Pusher.StandOffset = vec3(0.0, -1.60, 0.0)
 -- 遊んでいる間のカメラ（台から見た位置・見る先・画角）。near が寄り（ガラスの内側）、wide が引き。V キーで切り替える
 Config.Pusher.Camera = {
     near = { pos = vec3(0.0, -0.36, 1.62), look = vec3(0.0, 0.09, 1.185), fov = 75.0 },

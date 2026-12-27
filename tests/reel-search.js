@@ -2,7 +2,7 @@
 // node reel-search.js [回数]
 const N = 21, SLIP = 4;
 const LINES = [[2,2,2],[1,1,1],[3,3,3],[1,2,3],[3,2,1]];
-const COMBOS = { replay:['RP','RP','RP'], bell:['BL','BL','BL'], suika:['SK','SK','SK'], cherry:['CH','*','*'], big:['R7','R7','R7'], reg:['LN','LN','LN'] };
+const COMBOS = { replay:['RP','RP','RP'], bell:['BL','BL','BL'], suika:['SK','SK','SK'], cherry:['CH','*','*'], big:['R7','R7','R7'], reg:['DM','DM','DM'] };
 const ORDER = ['replay','bell','suika','cherry','big','reg'];
 function make(reels) {
   const sym = (r, p, row) => reels[r][(p + (3 - row)) % N];
