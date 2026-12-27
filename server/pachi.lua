@@ -1,4 +1,4 @@
--- ta-arcade のパチンコ「宵花火」: 打ち出し、持ち玉とお金、管理者の「確実に当たり」
+-- ta-arcade のパチンコ「NOVA DROP」: 打ち出し、持ち玉とお金、管理者の「確実に当たり」
 -- 玉の動きは server/pachi_physics.lua、図柄の抽選と状態は server/pachi_engine.lua
 -- クライアントから受け取るのは「台の番号」「打つかどうか」「ハンドルの強さ」だけ
 local A = Arcade
@@ -33,6 +33,20 @@ end
 
 local function stateInfo(m, now)
     return E.view(m.state, now, C)
+end
+
+-- 近くで見ている人へ配る台の様子。現金・持ち主・管理者の設定は入れない
+local function watchState(m)
+    local info = stateInfo(m, A.now())
+    local s = m.seat and sessions[m.seat]
+    local d = m.data
+    info.id = m.id
+    info.seated = s ~= nil
+    info.balls = s and s.balls or 0
+    info.inflight = s and E.inflight(m.state) or 0
+    info.hits = (d.kakuhen or 0) + (d.normal or 0)
+    info.since = d.since or 0
+    return info
 end
 
 local function seatInfo(m, s, now)
@@ -87,6 +101,7 @@ A.registerGame('pachi', {
     lamp = function(m) return E.lamp(m.state) end,
     publicData = publicData,
     adminState = function(m) return stateInfo(m, A.now()) end,
+    watch = { range = C.WatchDistance + 6.0, state = watchState },
     onDrop = function(src) A.pachiLeave(src, true) end,
     onStop = function() for src in pairs(sessions) do A.pachiLeave(src, true) end end,
 })
@@ -108,6 +123,7 @@ function A.pachiLeave(src, dropped)
         m.data.owner = nil
         A.saveMachine(m)
         A.broadcastState(m)
+        A.tell(m, 'ta-arcade:watchState', watchState(m))
     end
     return A.pay(s.citizenid, s.balls * C.BallPrice, dropped and 'ta-arcade パチンコ 精算（切断）' or 'ta-arcade パチンコ 精算')
 end
@@ -137,6 +153,7 @@ lib.callback.register('ta-arcade:pachi:sit', function(src, id)
     E.advance(m.state, m.data, now, C, m.setting, nil, nil)
     syncLamp(m)
     A.broadcastState(m)
+    A.tell(m, 'ta-arcade:watchState', watchState(m))
     A.retryUnpaidLater(s.citizenid)
     return { ok = true, info = seatInfo(m, s, now) }
 end)
@@ -211,6 +228,12 @@ local function tick(src, id, fire, power)
         res.cashOut = A.pay(s.citizenid, (s.balls - C.MaxBalls) * C.BallPrice, 'ta-arcade パチンコ 払い出し')
         s.balls = C.MaxBalls
     end
+
+    -- 見ている人へは、何かが動いたときだけ配る
+    if (res.shot or #events > 0 or st.jackpot or s.balls ~= s.told) and A.watched(m) then
+        A.tell(m, 'ta-arcade:pachi:tick', { shot = res.shot, events = events, info = watchState(m) })
+    end
+    s.told = s.balls
 
     keepOwner(m, s)
     syncLamp(m)

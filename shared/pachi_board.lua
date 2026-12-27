@@ -1,6 +1,6 @@
--- ta-arcade のパチンコ「宵花火」の盤面: 釘・風車・役物・入賞口の並び（単位はピクセル。左上が 0,0、下が +y）
--- サーバーの物理計算（server/pachi_physics.lua）と、台の画面（html/pachi.js）、台のテクスチャ（blender/make_pachi_textures.py）が同じ並びを使う
--- 並びを変えたら tests/pachi-rates.js で入賞の割合を測り直し、node tests/lua-run.js pachi-export.lua で画面の見本とテクスチャ用の JSON を作り直す
+-- ta-arcade のパチンコ「NOVA DROP」の盤面: 釘・風車・役物・入賞口の並び（単位はピクセル。左上が 0,0、下が +y）
+-- サーバーの物理計算（server/pachi_physics.lua）と、玉と役物の表示（client/pachi.lua）、台のモデルとテクスチャ（blender/build_pachi.py・make_pachi_textures.py）が同じ並びを使う
+-- 並びを変えたら tests/pachi-rates.js で入賞の割合を測り直し、node tests/lua-run.js pachi-export.lua board で blender/tex/pachi_board.json を作り直す
 PachiBoard = {}
 local B = PachiBoard
 

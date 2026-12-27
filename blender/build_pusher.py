@@ -6,17 +6,17 @@
 #   （書き出し先を省くと ../stream と ./ta_pusher.blend。--factory-startup を付けると Sollumz の依存が読めない）
 # 出力: ta_pusher_machine.ydr（筐体）, ta_pusher_plate.ydr（押し板）, ta_pusher_coin.ydr（コイン 1 枚）,
 #       ta_pusher_ball_a|b|c.ydr（玉。緑・青・紫）,
-#       ta_pusher_pile.ydr（遊んでいない台に置くコインの山）, ta_pusher.ytyp
+#       ta_pusher_pile.ydr（遊んでいない台に置くコインの山）, ta_pusher_chair.ydr（椅子）, ta_pusher.ytyp
 # 正面は -Y、原点は床の中心。盤面の寸法は pusher_layout.json（shared/pusher_field.lua から書き出したもの）を使う
 import bpy, bmesh, json, math, os, random, sys
 from mathutils import Matrix, Vector
-from mathutils.bvhtree import BVHTree
-from mathutils.geometry import tessellate_polygon
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import common
-from common import add_bounds, convert_obj_to_drawable, create_shader
+from common import add_bounds, convert_obj_to_drawable
+import kit
+from kit import ART, GLASS, GLOW, MTL, B3, area2, circle, finish, flat, mk, reflect, rounded, slope, smooth, spline, tube
 
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OUT = os.path.abspath(ARGS[0]) if ARGS else os.path.join(os.path.dirname(HERE), "stream")
@@ -26,10 +26,15 @@ os.makedirs(OUT, exist_ok=True)
 UV = json.load(open(os.path.join(TEX, "pusher_uv.json"), encoding="utf-8"))
 FIELD = json.load(open(os.path.join(HERE, "pusher_layout.json"), encoding="utf-8"))
 G = FIELD["geo"]
-ART, MTL, GLOW, GLASS = 0, 1, 2, 3
-SHEET = {ART: "art", MTL: "mtl", GLOW: "glow", GLASS: "mtl"}
-SHARP = math.radians(38)
+kit.UV = UV
 rnd = random.Random(7)
+
+# 筐体の中の灯り（天井の内側の LED）。中の物は雪が積もらないよう自然光の値を 0 にしてあり（finish の説明）、
+# そのままだと昼に暗く沈むので、外が明るい時間ほど強く光らせる。(強さ, 点ける時)
+LED_POS, LED_COLOR, LED_FALLOFF, LED_EXPONENT = (0.0, -0.10, 1.58), (1.0, 0.95, 0.86), 1.0, 2.0
+LEDS = [(0.4, range(24)), (1.5, range(7, 19)), (3.0, range(10, 17))]
+# 椅子も全部の面を雪よけにしたので、昼だけ座った人の頭の上から弱く照らす。届くのは 1.6m まで（床は照らさない）
+CHAIR_LED = dict(pos=(0.0, -0.05, 1.75), color=(1.0, 0.97, 0.93), falloff=1.6, exponent=2.0, leds=[(0.8, range(7, 19))])
 
 common.reset_scene()
 
@@ -41,270 +46,6 @@ BED, TOP = G["bed"], G["top"]
 EDGE = BACK - G["edge"]        # 下の台の手前の端（模型の y）
 OPEN = BACK - G["openFrom"]    # ここから手前が溝
 HW, GX = G["halfW"], G["sideX"]
-
-
-def rounded(pts):
-    """(y, z, 角の丸み) の列を、角を丸めた多角形にする"""
-    out, n = [], len(pts)
-    for i in range(n):
-        p = Vector(pts[i][:2])
-        r = pts[i][2] if len(pts[i]) > 2 else 0
-        a, b = Vector(pts[i - 1][:2]) - p, Vector(pts[(i + 1) % n][:2]) - p
-        if r <= 0:
-            out.append(p)
-            continue
-        ang = a.angle(b)
-        d = min(r / math.tan(ang / 2), a.length * 0.49, b.length * 0.49)
-        p0, p1 = p + a.normalized() * d, p + b.normalized() * d
-        seg = max(2, round((math.pi - ang) / 0.30))
-        for k in range(seg + 1):  # 2 次ベジェで近似
-            t = k / seg
-            out.append(p0 * (1 - t) ** 2 + p * 2 * t * (1 - t) + p1 * t * t)
-    return out
-
-
-def area2(ps):
-    return sum(ps[i][0] * ps[(i + 1) % len(ps)][1] - ps[(i + 1) % len(ps)][0] * ps[i][1] for i in range(len(ps)))
-
-
-class B3(common.Builder):
-    def __init__(self, sheet=None):
-        super().__init__(None)
-        self.sheet = sheet  # 名前を探すアトラス（省くと材質ごとに決まる）
-
-    # 場所の名前 → UV の長方形。材質ごとにアトラスが違う
-    def R(self, name, mat, crop=None):
-        t = UV[self.sheet or SHEET[mat]]
-        x, y, w, h = t[name]
-        W, H = t["size"]
-        if crop:
-            x, y, w, h = x + w * crop[0], y + h * crop[1], w * (crop[2] - crop[0]), h * (crop[3] - crop[1])
-        return ((x + .5) / W, 1 - (y + h - .5) / H, (x + w - .5) / W, 1 - (y + .5) / H)
-
-    # 側面の板の UV。30cm で場所の端から端まで（はみ出す分は折り返す）
-    def flat_uv(self, name, p, mat=MTL):
-        u0, v0, u1, v1 = self.R(name, mat)
-        s, t = (1 - abs((q / 0.3) % 2 - 1) for q in p)
-        return (u0 + (u1 - u0) * s, v0 + (v1 - v0) * t)
-
-    # f() の中で足した形を m で動かす
-    def at(self, m, f):
-        self.bm.verts.index_update()
-        old = set(self.bm.verts)
-        f()
-        flip = m.determinant() < 0
-        new = [v for v in self.bm.verts if v not in old]
-        for v in new:
-            v.co = m @ v.co
-        if flip:
-            for fc in {fc for v in new for fc in v.link_faces}:
-                fc.normal_flip()
-
-    def cube(self, mn, mx, name="coat", r=0.003, segs=1, mat=MTL, skip=()):
-        """面取りした箱。UV は面ごとに、いちばん近い軸の向きで場所いっぱいに置く"""
-        before = set(self.bm.faces)
-        mn, mx = Vector(map(min, mn, mx)), Vector(map(max, mn, mx))
-        res = bmesh.ops.create_cube(self.bm, size=1.0)
-        c, s = (mn + mx) / 2, mx - mn
-        for v in res["verts"]:
-            v.co = Vector([c[i] + v.co[i] * s[i] for i in range(3)])
-        if r > 0:
-            edges = list({e for v in res["verts"] for e in v.link_edges})
-            bmesh.ops.bevel(self.bm, geom=edges + list(res["verts"]), offset=r, segments=segs, profile=0.5, affect="EDGES", clamp_overlap=True)
-        u0, v0, u1, v1 = self.R(name, mat)
-        for f in list(set(self.bm.faces) - before):
-            f.material_index = mat
-            f.normal_update()
-            n = f.normal
-            ax = max(range(3), key=lambda i: abs(n[i]))
-            key = "xyz"[ax] + ("+" if n[ax] > 0 else "-")
-            if key in skip and abs(n[ax]) > 0.99:
-                self.bm.faces.remove(f)
-                continue
-            a, b = [i for i in range(3) if i != ax]
-            for lp in f.loops:
-                p = lp.vert.co
-                lp[self.uv].uv = (u0 + (u1 - u0) * (p[a] - mn[a]) / max(s[a], 1e-6), v0 + (v1 - v0) * (p[b] - mn[b]) / max(s[b], 1e-6))
-
-    def cyl(self, c, axis, r, L, name, seg=16, mat=MTL, bev=0.0, capname=None, capmat=None, ends=(1, 1)):
-        """円柱。bev > 0 なら + 側の縁を面取り（丸いつまみ・ボタン・ねじ）。ends は (- 側, + 側) のふたの有無"""
-        u0, v0, u1, v1 = self.R(name, mat)
-        cu0, cv0, cu1, cv1 = self.R(capname or name, mat if capmat is None else capmat)
-        cm = mat if capmat is None else capmat
-        ax = {"X": (Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1))), "Y": (Vector((0, -1, 0)), Vector((1, 0, 0)), Vector((0, 0, 1))),
-              "Z": (Vector((0, 0, 1)), Vector((1, 0, 0)), Vector((0, 1, 0)))}[axis]
-        c = Vector(c)
-        prof = [(-L / 2, r), (L / 2 - bev, r)] + ([(L / 2 - bev * 0.3, r - bev * 0.3), (L / 2, r - bev)] if bev > 0 else [])
-        ring = [[self.bm.verts.new(c + ax[0] * h + (ax[1] * math.cos(2 * math.pi * k / seg) + ax[2] * math.sin(2 * math.pi * k / seg)) * q) for k in range(seg)] for h, q in prof]
-        for i in range(len(prof) - 1):
-            for k in range(seg):
-                f = self.bm.faces.new((ring[i][k], ring[i][(k + 1) % seg], ring[i + 1][(k + 1) % seg], ring[i + 1][k]))
-                f.material_index = mat
-                for lp, (s, t) in zip(f.loops, ((k, i), (k + 1, i), (k + 1, i + 1), (k, i + 1))):
-                    lp[self.uv].uv = (u0 + (u1 - u0) * s / seg, v0 + (v1 - v0) * t / (len(prof) - 1))
-        for e, rr, q in ((1, ring[-1], prof[-1][1]), (0, ring[0], prof[0][1])):
-            if not ends[e]:
-                continue
-            f = self.bm.faces.new(rr if e else rr[::-1])
-            f.material_index = cm
-            for lp in f.loops:
-                d = lp.vert.co - c
-                lp[self.uv].uv = ((cu0 + cu1) / 2 + d.dot(ax[1]) / r * (cu1 - cu0) / 2, (cv0 + cv1) / 2 + d.dot(ax[2]) / r * (cv1 - cv0) / 2)
-
-    def dome(self, c, d, r, h, name, mat=MTL, seg=8, ring=2):
-        """半球（ねじの頭・電球）。d は出っ張る向き"""
-        d = Vector(d).normalized()
-        a = d.orthogonal().normalized()
-        b = d.cross(a)
-        u0, v0, u1, v1 = self.R(name, mat)
-        rows = []
-        for i in range(ring):
-            t = i / ring * math.pi / 2
-            rows.append([self.bm.verts.new(Vector(c) + d * h * math.sin(t) + (a * math.cos(2 * math.pi * k / seg) + b * math.sin(2 * math.pi * k / seg)) * r * math.cos(t)) for k in range(seg)])
-        tip = self.bm.verts.new(Vector(c) + d * h)
-        fs = []
-        for i in range(ring - 1):
-            for k in range(seg):
-                fs.append(self.bm.faces.new((rows[i][k], rows[i][(k + 1) % seg], rows[i + 1][(k + 1) % seg], rows[i + 1][k])))
-        for k in range(seg):
-            fs.append(self.bm.faces.new((rows[-1][k], rows[-1][(k + 1) % seg], tip)))
-        for f in fs:
-            f.material_index = mat
-            for lp in f.loops:
-                q = lp.vert.co - Vector(c)
-                lp[self.uv].uv = ((u0 + u1) / 2 + q.dot(a) / r * (u1 - u0) / 2, (v0 + v1) / 2 + q.dot(b) / r * (v1 - v0) / 2)
-
-    def grid(self, o, ex, ey, nx, ny, rect, mat, out=None, tile=False):
-        """長方形の板を nx × ny に割って置く（頂点の陰影を付けるため）。tile なら升ごとに絵を繰り返す"""
-        o, ex, ey = Vector(o), Vector(ex), Vector(ey)
-        u0, v0, u1, v1 = rect if not isinstance(rect, str) else self.R(rect, mat)
-        vs = [[self.bm.verts.new(o + ex * (i / nx) + ey * (j / ny)) for i in range(nx + 1)] for j in range(ny + 1)]
-        n = ex.cross(ey)
-        rev = out is not None and n.dot(Vector(out)) < 0
-        for j in range(ny):
-            for i in range(nx):
-                ids = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]
-                if rev:
-                    ids.reverse()
-                f = self.bm.faces.new([vs[b][a] for a, b in ids])
-                f.material_index = mat
-                for lp, (a, b) in zip(f.loops, ids):
-                    if tile:
-                        lp[self.uv].uv = (u1 if a > i else u0, v1 if b > j else v0)
-                        continue
-                    lp[self.uv].uv = (u0 + (u1 - u0) * a / nx, v0 + (v1 - v0) * b / ny)
-
-    def poly(self, loops, place, uvf, mat, out):
-        """穴のある多角形（loops[0] が外形）を張る。place は 2 次元 → 3 次元、uvf は 2 次元 → UV"""
-        flat = [p for lp in loops for p in lp]
-        vs = [self.bm.verts.new(place(p)) for p in flat]
-        for tri in tessellate_polygon([[Vector((p[0], p[1], 0)) for p in lp] for lp in loops]):
-            if len(set(tri)) < 3:
-                continue
-            f = self.bm.faces.new([vs[i] for i in tri])
-            f.normal_update()
-            if f.normal.dot(Vector(out)) < 0:
-                f.normal_flip()
-            f.material_index = mat
-            idx = {vs[i]: flat[i] for i in tri}
-            for lp in f.loops:
-                lp[self.uv].uv = uvf(idx[lp.vert])
-
-    def sweep(self, path, profile, place, name, mat=MTL, closed=True, tile=0.25):
-        """断面 profile（(外へ, 横へ) の列）を path（2 次元）に沿って回す。外 = path の外側"""
-        n = len(path)
-        s = 1 if area2(path) > 0 else -1
-        nr = []
-        for i in range(n):
-            p0, p, p1 = Vector(path[i - 1]), Vector(path[i]), Vector(path[(i + 1) % n])
-            if not closed and i == 0:
-                p0 = p - (p1 - p)
-            if not closed and i == n - 1:
-                p1 = p + (p - p0)
-            a, b = (p - p0).normalized(), (p1 - p).normalized()
-            na, nb = Vector((a.y, -a.x)) * s, Vector((b.y, -b.x)) * s
-            m = (na + nb)
-            m = m.normalized() if m.length > 1e-6 else na
-            nr.append(m / max(0.35, m.dot(na)))
-        rows = [[self.bm.verts.new(place(Vector(path[i]) + nr[i] * o, w)) for o, w in profile] for i in range(n)]
-        u0, v0, u1, v1 = self.R(name, mat)
-        dist = 0.0
-        center = sum((Vector(p) for p in path), Vector((0, 0))) / n
-        for i in range(n if closed else n - 1):
-            j = (i + 1) % n
-            L = (Vector(path[j]) - Vector(path[i])).length
-            t0 = (dist / tile) % 1.0
-            t1 = min(1.0, t0 + L / tile)
-            dist += L
-            for k in range(len(profile) - 1):
-                q = [rows[i][k], rows[j][k], rows[j][k + 1], rows[i][k + 1]]
-                if len({tuple(round(x, 6) for x in v.co) for v in q}) < 3:
-                    continue
-                f = self.bm.faces.new(q)
-                f.normal_update()
-                # 断面の外向き: 線の進む向きで決める
-                po, pw = profile[k + 1][0] - profile[k][0], profile[k + 1][1] - profile[k][1]
-                hint2 = nr[i] * pw * self.sweep_sign(profile)
-                want = place(Vector(path[i]) + hint2, -po * self.sweep_sign(profile)) - place(Vector(path[i]), 0)
-                if f.normal.dot(want) < 0:
-                    f.normal_flip()
-                f.material_index = mat
-                mp = {q[0]: (t0, k), q[1]: (t1, k), q[2]: (t1, k + 1), q[3]: (t0, k + 1)}
-                for lp in f.loops:
-                    a, b = mp[lp.vert]
-                    lp[self.uv].uv = (u0 + (u1 - u0) * a, v0 + (v1 - v0) * b / (len(profile) - 1))
-
-    @staticmethod
-    def sweep_sign(profile):
-        # 断面の線の「外」は、外へ（+o）ふくらんだ側
-        mid = max(range(len(profile)), key=lambda i: profile[i][0])
-        return 1 if profile[-1][1] >= profile[0][1] else -1
-
-    def frame(self, x0, x1, z0, z1, y, w, d, name, r=0.003, out=-1):
-        """長方形の枠（内のり x0..x1, z0..z1、幅 w、手前へ d 出る。斜めに継いだ押し出し材）"""
-        path = [(x0, z0), (x1, z0), (x1, z1), (x0, z1)]
-        prof = [(0, 0), (0, d - r), (r, d), (w - r, d), (w, d - r), (w, 0)]
-        s = {}
-        for i in range(4):
-            j = (i + 1) % 4
-            for k in range(len(prof) - 1):
-                def P(q, o, h):
-                    sx, sz = (-1 if q[0] == x0 else 1), (-1 if q[1] == z0 else 1)
-                    return Vector((q[0] + sx * o, y + out * h, q[1] + sz * o))
-                (oa, ha), (ob, hb) = prof[k], prof[k + 1]
-                ps = [P(path[i], oa, ha), P(path[j], oa, ha), P(path[j], ob, hb), P(path[i], ob, hb)]
-                u0, v0, u1, v1 = self.R(name, MTL)
-                t0, t1 = k / (len(prof) - 1), (k + 1) / (len(prof) - 1)
-                f = self.quad(ps, [(u0, v0 + (v1 - v0) * t0), (u1, v0 + (v1 - v0) * t0), (u1, v0 + (v1 - v0) * t1), (u0, v0 + (v1 - v0) * t1)], MTL)
-                mid = ((path[i][0] + path[j][0]) / 2, (path[i][1] + path[j][1]) / 2)
-                outdir = Vector((mid[0] - (x0 + x1) / 2, 0, mid[1] - (z0 + z1) / 2)).normalized()
-                want = outdir * (hb - ha) * -1 + Vector((0, out, 0)) * (ob - oa)
-                if f.normal.dot(want) < 0:
-                    f.normal_flip()
-
-    def lathe(self, c, axis_m, prof, name, seg=20, mat=MTL):
-        """断面 (半径, 高さ) を軸のまわりに回す"""
-        u0, v0, u1, v1 = self.R(name, mat)
-        rows = [[self.bm.verts.new(Vector(c) + axis_m @ Vector((r * math.cos(2 * math.pi * k / seg), r * math.sin(2 * math.pi * k / seg), h))) for k in range(seg)] for r, h in prof]
-        for i in range(len(prof) - 1):
-            for k in range(seg):
-                f = self.bm.faces.new((rows[i][k], rows[i][(k + 1) % seg], rows[i + 1][(k + 1) % seg], rows[i + 1][k]))
-                f.material_index = mat
-                for lp, (s, t) in zip(f.loops, ((k, i), (k + 1, i), (k + 1, i + 1), (k, i + 1))):
-                    lp[self.uv].uv = (u0 + (u1 - u0) * s / seg, v0 + (v1 - v0) * t / (len(prof) - 1))
-
-    def rail(self, x0, x1, y, z, r, name="chrome", seg=10, a0=0.0, a1=360.0):
-        """x の向きの丸棒（角度を絞ると丸い縁）"""
-        u0, v0, u1, v1 = self.R(name, MTL)
-        ps = [(y + math.cos(math.radians(a0 + (a1 - a0) * k / seg)) * r, z + math.sin(math.radians(a0 + (a1 - a0) * k / seg)) * r) for k in range(seg + 1)]
-        for k in range(seg):
-            (ya, za), (yb, zb) = ps[k], ps[k + 1]
-            self.quad([(x0, ya, za), (x1, ya, za), (x1, yb, zb), (x0, yb, zb)],
-                      [(u0, v0 + (v1 - v0) * k / seg), (u1, v0 + (v1 - v0) * k / seg), (u1, v0 + (v1 - v0) * (k + 1) / seg), (u0, v0 + (v1 - v0) * (k + 1) / seg)],
-                      MTL, Vector((0, (ya + yb) / 2 - y, (za + zb) / 2 - z)))
-
-    def screw(self, p, d, r=0.0055, name="chrome"):
-        self.dome(p, d, r, r * 0.5, name, seg=8, ring=2)
 
 
 # ---------------------------------------------------------------------------
@@ -342,16 +83,6 @@ def side_panels(b):
         # 側板を留める飾りねじ
         for y, z in ((-0.350, 0.10), (0.440, 0.10), (0.440, 0.98), (-0.450, 0.88), (0.440, 1.66), (-0.425, 1.80), (-0.425, 2.00), (0.440, 2.02), (0.300, 1.62), (0.300, 1.03)):
             b.screw((sx * SX, y, z), (sx, 0, 0), 0.006, "steel")
-
-
-def slope(p0, p1):
-    """(y, z) の 2 点を結ぶ面の座標。x = 横、y = 面に沿って上、z = 面から手前へ"""
-    d = Vector((0, p1[0] - p0[0], p1[1] - p0[1]))
-    L = d.length
-    d.normalize()
-    n = Vector((1, 0, 0)).cross(d)
-    m = Matrix(((1, 0, n.x, 0), (0, d.y, n.y, p0[0]), (0, d.z, n.z, p0[1]), (0, 0, 0, 1)))
-    return m, L
 
 
 def lower_front(b):
@@ -806,95 +537,203 @@ def pile():
 
 
 # ---------------------------------------------------------------------------
+# 椅子。原点は床の中心、座る人は +Y を向く（置くときは台と同じ向き）
+# カジノの台の椅子の作り: 円い台座 → 支柱 → 座面の下の機構 → 厚い座面と、板ばねで支えた背もたれ、前へ張り出した足掛け
+# ---------------------------------------------------------------------------
+
+
+def quilt(name, rise, puff):
+    """縫い込みの四角の中を、縫い目と縫い目の間だけふくらませる。外側のまわりも縫い目から少し盛り上がる"""
+    hx, hy, _, cy = UV["chair"]["geo"][name]["panel"]
+    cut = [cy - hy] + UV["chair"]["geo"][name]["lines"] + [cy + hy]
+
+    def f(x, t):
+        out = max(abs(x) - hx, abs(t - cy) - hy)
+        if out >= 0:
+            return rise * smooth(out / 0.035)
+        for a, c in zip(cut, cut[1:]):
+            if a <= t <= c:
+                q = (t - a) / (c - a)
+                return puff * (4 * q * (1 - q)) ** 0.6 * smooth((hx - abs(x)) / 0.030)
+        return 0.0
+    return f, cut
+
+
+def pad(b, place, top, under, hw, t0, t1, r0, r1, us, cut, prof, name, cover, shell=None):
+    """角の丸い厚いクッション。(横 x, 奥行 t, 高さ h) を place が 3 次元に置く
+    top・under は上の面・下の面の高さ、hw(t) は半分の幅、us は列の位置（0〜1）、cut は行の区切り
+    prof = [(内への寄り, 高さ, 下の面への寄り具合 0〜1, 絵の名前)]。最初の行は上の面の端で、絵の名前の無い行までは上の面の絵が続く"""
+    us = [-u for u in us[:0:-1]] + us
+    mid, pts = [], [t0 + r0] + [c for c in cut if t0 + r0 + 0.004 < c < t1 - r1 - 0.004] + [t1 - r1]
+    for a, c in zip(pts, pts[1:]):
+        n = max(1, math.ceil((c - a) / 0.0150))
+        mid += [a + (c - a) * k / n for k in range(n)]
+    mid = mid[1:]
+
+    def rows(d):
+        ang = [math.pi / 2 * k / 5 for k in range(6)]
+        lo = [(t0 + r0 - (r0 - d) * math.cos(a), r0 - (r0 - d) * math.sin(a)) for a in ang]
+        hi = [(t1 - r1 + (r1 - d) * math.cos(a), r1 - (r1 - d) * math.sin(a)) for a in ang[::-1]]
+        return [(t, hw(t) - i) for t, i in lo + [(t, d) for t in mid] + hi]
+
+    def at(x, t, h, s):
+        return b.bm.verts.new(place(x, t, top(x, t) * (1 - s) + under(x, t) * s + h))
+    n, m = len(us) - 1, len(rows(0)) - 1
+    edge = [(0, i) for i in range(n + 1)] + [(j, n) for j in range(1, m + 1)] + [(m, i) for i in range(n - 1, -1, -1)] + [(j, 0) for j in range(m - 1, 0, -1)]
+    u0, v0, u1, v1 = b.R(name, 0)
+
+    def uv(x, t):
+        return (u0 + (u1 - u0) * (x / cover[0] + 1) / 2, v0 + (v1 - v0) * (t / cover[1] + 1) / 2)
+
+    def sheet(g, uvf, rev=False):
+        for j in range(m):
+            for i in range(n):
+                q = [(j, i), (j, i + 1), (j + 1, i + 1), (j + 1, i)]
+                q = q[::-1] if rev else q
+                f = b.bm.faces.new([g[a][c][0] for a, c in q])
+                for lp, (a, c) in zip(f.loops, q):
+                    lp[b.uv].uv = uvf(*g[a][c][1:])
+    d, h, s, _ = prof[0]
+    g = [[(at(u * w, t, h, s), u * w, t) for u in us] for t, w in rows(d)]
+    sheet(g, uv)
+    # 縁から下へ、輪を 1 段ずつ下ろす
+    ring = [g[j][i] for j, i in edge]
+    out = [Vector((us[i] * q[j][1], q[j][0])) for q in (rows(0),) for j, i in edge]
+    out = [(o - Vector(r[1:])).normalized() for o, r in zip(out, ring)]
+    N, arc, k = len(edge), 0.0, 1
+    run = [0.0]
+    for i in range(N):
+        run.append(run[-1] + (ring[i][0].co - ring[(i + 1) % N][0].co).length)
+    first = [Vector(r[1:]) for r in ring]
+    while k < len(prof):
+        e = k
+        while e + 1 < len(prof) and prof[e + 1][3] == prof[k][3]:
+            e += 1  # 同じ絵が続く段をまとめる
+        seg = [math.hypot(prof[i][0] - prof[i - 1][0], prof[i][1] - prof[i - 1][1]) for i in range(k, e + 1)]
+        done = 0.0
+        for i, L in zip(range(k, e + 1), seg):
+            d, h, s, nm = prof[i]
+            q = rows(d)
+            new = [(at(us[c] * q[j][1], q[j][0], h, s), us[c] * q[j][1], q[j][0]) for j, c in edge]
+            if nm:
+                a0, c0, a1, c1 = b.R(nm, 0)
+            for a in range(N):
+                c = (a + 1) % N
+                f = b.bm.faces.new((ring[a][0], new[a][0], new[c][0], ring[c][0]))
+                if nm:
+                    s0 = run[a] / 0.4 % 1.0
+                    s1 = min(1.0, s0 + (run[a + 1] - run[a]) / 0.4)
+                    y0, y1 = 1 - done / sum(seg), 1 - (done + L) / sum(seg)
+                    w = [(a0 + (a1 - a0) * x, c0 + (c1 - c0) * y) for x, y in ((s0, y0), (s0, y1), (s1, y1), (s1, y0))]
+                else:
+                    w = [uv(*(first[z] + out[z] * r)) for z, r in ((a, arc), (a, arc + L), (c, arc + L), (c, arc))]
+                for lp, x in zip(f.loops, w):
+                    lp[b.uv].uv = x
+            ring, done, arc = new, done + L, arc + L
+        k = e + 1
+    if not shell:  # 下の面は平ら
+        f = b.bm.faces.new([r[0] for r in ring[::-1]])
+        for lp in f.loops:
+            lp[b.uv].uv = b.flat_uv("plastic", [(q + 0.25) * 0.6 for q in lp.vert.co[:2]], 0)  # 折り返さず 1 枚に収める
+        return
+    d, h, s, _ = prof[-1]
+    of = {e: r for e, r in zip(edge, ring)}
+    g = [[of.get((j, i)) or (at(us[i] * w, t, h, s), us[i] * w, t) for i in range(n + 1)] for j, (t, w) in enumerate(rows(d))]
+    a0, c0, a1, c1 = b.R(shell, 0)
+    sheet(g, lambda x, t: (a0 + (a1 - a0) * (x / cover[0] + 1) / 2, c0 + (c1 - c0) * (t / cover[1] + 1) / 2), True)
+
+
+def roll(r, n=4):
+    return [(r * (1 - math.sin(math.pi / 2 * k / n)), r * (math.cos(math.pi / 2 * k / n) - 1), 0.0, None) for k in range(n + 1)]
+
+
+def piping(d, h, s=0.0, r=0.0036):
+    """縁の細い丸ひも"""
+    return [(d - r * math.sin(math.radians(a)), h - r + r * math.cos(math.radians(a)), s, "leather") for a in (30, 90, 150)]
+
+
+CHAIR_SEAT = 0.680  # 座面の高さ
+
+
+def chair():
+    b = B3("chair")
+    # 座面。前の端は膝の裏に当たらないよう下がり、左右はわずかに持ち上がる
+    q, cut = quilt("seat", 0.005, 0.0055)
+    drop = lambda y: -0.024 * smooth((y - 0.10) / 0.145) ** 1.5
+    prof = roll(0.028) + piping(0.0, -0.031) + [(0.001, -0.0395, 0.0, "leather"), (0.001, -0.066, 0.5, "band"), (0.001, -0.092, 1.0, "band")] + piping(0.0, -0.0925, 1.0)
+    prof += [(0.004, -0.100, 1.0, "leather"), (0.002, -0.1015, 1.0, "chrome"), (0.002, -0.112, 1.0, "chrome"), (0.004, -0.1135, 1.0, "chrome"),
+             (0.012, -0.114, 1.0, "plastic"), (0.017, -0.120, 1.0, "plastic"), (0.034, -0.126, 1.0, "plastic")]
+    pad(b, lambda x, y, h: Vector((x, y, CHAIR_SEAT + h)), lambda x, y: q(x, y) + 0.010 * (x / 0.24) ** 2 + drop(y) - 0.005, lambda x, y: 0.0, lambda y: 0.24,
+        -0.235, 0.235, 0.09, 0.07, [0, .25, .5, .62, .717, .80, .90, 1], cut, prof, "seat", (0.28, 548 / UV["chair"]["px"] / 2))
+    # 背もたれ。10 度後ろへ倒れ、左右は背中を包むように前へ回り込む。腰の高さが少しふくらむ
+    lean = math.radians(10)
+    up, nr, o = Vector((0, -math.sin(lean), math.cos(lean))), Vector((0, math.cos(lean), math.sin(lean))), Vector((0, -0.205, 0.940))
+    place = lambda x, t, h: o + Vector((-x, 0, 0)) + up * t + nr * h
+    wrap = lambda x, t: 0.95 * x * x
+    w = lambda t: 0.183 + 0.037 * smooth((t + 0.195) / 0.20) - 0.020 * smooth((t - 0.02) / 0.175)
+    qb, cutb = quilt("back", 0.005, 0.0050)
+    prof = roll(0.022) + piping(0.0, -0.025) + [(0.001, -0.0335, 0.0, "leather"), (0.001, -0.046, 1.0, "leather"), (0.005, -0.047, 1.0, "dark"), (0.005, -0.049, 1.0, "dark"),
+                                               (-0.001, -0.050, 1.0, "shell"), (-0.001, -0.055, 1.0, "shell"), (0.004, -0.062, 1.0, "shell"), (0.014, -0.066, 1.0, "shell")]
+    pad(b, place, lambda x, t: qb(x, t) + wrap(x, t) + 0.014 * math.exp(-((t + 0.085) / 0.07) ** 2), wrap, w,
+        -0.195, 0.195, 0.060, 0.075, [0, .25, .5, .62, .705, .80, .90, 1], cutb, prof, "back", (0.28, 468 / UV["chair"]["px"] / 2), "shell")
+    # 背もたれを支える板ばね（座面の下から後ろへ出て、背の裏に沿って上がる）とボルト
+    r0, r1 = place(0, -0.165, -0.0725), place(0, -0.010, -0.0725)
+    tube(b, spline([(0, -0.050, 0.545), (0, -0.180, 0.546), (0, -0.255, 0.572), (0, -0.292, 0.640), r0 + Vector((0, -0.004, -0.045)), r0, (r0 + r1) / 2, r1], 0.022), flat(0.085, 0.011), "chrome")
+    for t in (-0.135, -0.035):
+        for x in (-0.024, 0.024):
+            b.dome(place(x, t, -0.078), -nr, 0.008, 0.004, "steel", 0, 10, 2)
+    # 背の上の取っ手（椅子を引くときに持つ）
+    hp = lambda x, t, h: place(x, t, h + wrap(x, t))
+    tube(b, spline([hp(-0.095, 0.115, -0.064), hp(-0.094, 0.116, -0.082), hp(-0.078, 0.118, -0.098), hp(0, 0.120, -0.103), hp(0.078, 0.118, -0.098), hp(0.094, 0.116, -0.082), hp(0.095, 0.115, -0.064)], 0.014), circle(0.0075, 8), "chrome", (0, 0, 1))
+    for x in (-0.095, 0.095):
+        b.dome(hp(x, 0.115, -0.066), -nr, 0.014, 0.006, "chrome", 0, 12, 2)
+    # 座面の下の機構と、向きを変える・高さを変えるレバー
+    b.cube((-0.105, -0.115, 0.5085), (0.105, 0.115, 0.5555), "plastic", 0.006, 2, 0)
+    b.cube((-0.075, -0.085, 0.494), (0.075, 0.085, 0.510), "steel", 0.003, 1, 0)
+    for x in (-0.060, 0.060):
+        for y in (-0.070, 0.070):
+            b.dome((x, y, 0.494), (0, 0, -1), 0.007, 0.005, "steel", 0, 6, 2)
+    tube(b, spline([(0.095, 0.030, 0.530), (0.150, 0.034, 0.530), (0.200, 0.042, 0.526), (0.222, 0.046, 0.522)], 0.02), circle(0.005, 8), "chrome", (0, 1, 0))
+    tube(b, [Vector((0.205, 0.0428, 0.5254)), Vector((0.212, 0.0441, 0.5242)), Vector((0.248, 0.0508, 0.5178)), Vector((0.254, 0.0519, 0.5167))], circle(0.0085, 8), "rubber", (0, 1, 0))
+    # 支柱と台座
+    Z = Matrix.Identity(3)
+    b.lathe((0, 0, 0), Z, [(0.2365, 0.0), (0.2385, 0.003), (0.2385, 0.010), (0.235, 0.013), (0.228, 0.013)], "rubber", 40, 0)
+    b.lathe((0, 0, 0), Z, [(0.230, 0.012), (0.2285, 0.0165), (0.222, 0.0205), (0.190, 0.0275), (0.150, 0.0345), (0.115, 0.0415), (0.085, 0.0515), (0.064, 0.067), (0.052, 0.088), (0.046, 0.114), (0.044, 0.142)], "chrome", 40, 0)
+    b.lathe((0, 0, 0), Z, [(0.036, 0.138), (0.0475, 0.138), (0.0490, 0.140), (0.0490, 0.150), (0.0475, 0.152), (0.036, 0.152)], "plastic", 24, 0)
+    b.lathe((0, 0, 0), Z, [(0.0365, 0.150), (0.0365, 0.400)], "plastic", 20, 0)
+    b.lathe((0, 0, 0), Z, [(0.0365, 0.398), (0.0400, 0.399), (0.0405, 0.402), (0.0405, 0.416), (0.0390, 0.419), (0.026, 0.420)], "chrome", 24, 0)
+    b.lathe((0, 0, 0), Z, [(0.0265, 0.418), (0.0265, 0.496)], "chrome", 18, 0)
+    # 足掛け: 支柱の締め金から左右へ出て前でつながる管と、溝の付いたゴムの板
+    b.lathe((0, 0, 0), Z, [(0.036, 0.243), (0.0475, 0.243), (0.0495, 0.245), (0.0495, 0.295), (0.0475, 0.297), (0.036, 0.297)], "chrome", 24, 0)
+    for z in (0.256, 0.284):
+        b.cyl((0, -0.050, z), "Y", 0.0062, 0.010, "steel", 6, 0, 0.0015)
+    half = [(0.030, 0.026, 0.270), (0.080, 0.062, 0.268), (0.130, 0.125, 0.248), (0.163, 0.200, 0.205), (0.174, 0.270, 0.168), (0.1745, 0.330, 0.156), (0.160, 0.378, 0.154), (0.115, 0.397, 0.154)]
+    tube(b, spline(half + [(0, 0.400, 0.154)] + [(-x, y, z) for x, y, z in half[::-1]], 0.032), circle(0.0135, 10), "chrome", (0, 0, 1))
+    b.cube((-0.163, 0.258, 0.1500), (0.163, 0.388, 0.1610), "plastic", 0.003, 1, 0)
+    b.cube((-0.153, 0.266, 0.1600), (0.153, 0.378, 0.1690), "tread", 0.0025, 1, 0)
+    for f in b.bm.faces:
+        f.material_index = 0
+    return b
+
+
+# ---------------------------------------------------------------------------
+# 筐体の中の灯り（ydr に入れるので、スクリプトの負荷は無い）
+# ---------------------------------------------------------------------------
+
+
+# ---------------------------------------------------------------------------
 # 仕上げ: 角の処理・三角形化・頂点の陰影（AO）・材質
 # ---------------------------------------------------------------------------
-def finish(b, name, mats, ao=True, weld=True):
-    bm = b.bm
-    if weld:
-        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6)
-    bmesh.ops.dissolve_degenerate(bm, edges=bm.edges, dist=1e-6)
-    bad = [f for f in bm.faces if f.calc_area() < 1e-10]
-    if bad:
-        bmesh.ops.delete(bm, geom=bad, context="FACES")
-    bmesh.ops.triangulate(bm, faces=bm.faces)
-    bm.normal_update()
-    for f in bm.faces:
-        f.smooth = True
-    for e in bm.edges:
-        lf = e.link_faces
-        e.smooth = len(lf) == 2 and lf[0].normal.angle(lf[1].normal, 0.0) < SHARP and lf[0].material_index == lf[1].material_index
-    me = bpy.data.meshes.new(name)
-    bm.to_mesh(me)
-    body = name == "ta_pusher_machine"  # 光る面とガラスがあるのは筐体だけ
-    tree = BVHTree.FromBMesh(bm) if ao else None
-    glass = [body and f.material_index == GLASS for f in bm.faces]
-    bm.free()
-    col = me.color_attributes.new(name="Color 1", type="BYTE_COLOR", domain="CORNER")
-    rays = []
-    for i in range(24):  # 半球に均等に散らした向き
-        z = (i + 0.5) / 24
-        a = i * 2.399963
-        q = math.sqrt(1 - z * z)
-        rays.append(Vector((q * math.cos(a), q * math.sin(a), z)))
-    cache = {}
-    for p in me.polygons:
-        n = p.normal
-        c = p.center
-        rot = n.to_track_quat("Z", "Y")
-        for li in p.loop_indices:
-            v = me.vertices[me.loops[li].vertex_index].co
-            val = 1.0
-            if ao and not (body and p.material_index in (GLOW, GLASS)):
-                key = (me.loops[li].vertex_index, round(n.x, 1), round(n.y, 1), round(n.z, 1))
-                if key not in cache:
-                    d = c - v
-                    o = v + d * min(0.12, 0.012 / max(d.length, 1e-6)) + n * 0.0015
-                    hit = 0.0
-                    for r in rays:
-                        w = rot @ r
-                        s, left = o, 0.22
-                        while left > 0:
-                            loc, _, fi, dist = tree.ray_cast(s, w, left)
-                            if loc is None:
-                                break
-                            if glass[fi]:
-                                s, left = loc + w * 0.0005, left - dist - 0.0005
-                                continue
-                            hit += (1 - (0.22 - left + dist) / 0.22) ** 0.6 * 1.0
-                            break
-                    cache[key] = max(0.40, 1 - hit / len(rays))
-                val = cache[key]
-            col.data[li].color_srgb = (val, val, val, 1.0)
-    for m in mats:
-        me.materials.append(m)
-    ob = bpy.data.objects.new(name, me)
-    bpy.context.collection.objects.link(ob)
-    print("%s: %d tris, %d verts" % (name, len(me.polygons), len(me.vertices)))
-    return ob
+# 雪の天候では「上を向いた面 × 頂点カラーの赤（自然光の当たり方）」の分だけ雪が積もる。雨の濡れも同じ
+# 盤面の物はガラスの中にあるので赤を 0 にする。筐体は中の上を向いた面だけ（外側に積もるのは自然）
+# 椅子は座って使う物なので全部の面を 0 にする（上向きの面だけだと、丸い縁で明るさの境目が出る）
+DRY = ("ta_pusher_plate", "ta_pusher_coin", "ta_pusher_pile", "ta_pusher_ball_a", "ta_pusher_ball_b", "ta_pusher_ball_c", "ta_pusher_chair")
 
 
-def mk(name, shader, tex, params):
-    mat = create_shader(shader)
-    mat.name = name
-    for s, t in tex.items():
-        n = mat.node_tree.nodes.get(s)
-        assert n is not None, (shader, s)
-        n.image = common.image(TEX, t)
-        # 凹凸とつやの絵は色ではなく数値として読む
-        if t.endswith(("_n", "_s")):
-            n.image.colorspace_settings.name = "Non-Color"
-        n.texture_properties.embedded = True
-    for k, v in params.items():
-        n = mat.node_tree.nodes.get(k)
-        assert n is not None, (shader, k)
-        n.set("X", v)
-    return mat
-
-
-def reflect(name, base, env=True, **kw):
-    p = dict(reflectivePower=0.6, bumpiness=1.0, specularIntensityMult=0.8, specularFalloffMult=110.0, specularFresnel=0.75)
-    p.update(kw)
-    return mk(name, "normal_spec_reflect.sps", {"DiffuseSampler": base + "_d", "BumpSampler": base + "_n", "SpecSampler": base + "_s", "EnvironmentSampler": "ta_pusher_env"}, p)
+def is_dry(name, c, n):
+    if name in DRY:
+        return True
+    return name == "ta_pusher_machine" and n.z > 0.05 and abs(c.x) < IX + 0.001 and -0.353 < c.y < BACK + 0.13 and 0.83 < c.z < 1.64
 
 
 def body_mats():
@@ -914,11 +753,12 @@ def ball_mat(c):
               dict(reflectivePower=0.30, bumpiness=0.1, specularIntensityMult=0.6, specularFalloffMult=220.0, specularFresnel=0.75))
 
 
-obs = [finish(machine(), "ta_pusher_machine", body_mats()),
-       finish(plate(), "ta_pusher_plate", [reflect("ta_pusher_plate", "ta_pusher_plate")], ao=False),
-       finish(coin(), "ta_pusher_coin", [coin_mat("ta_pusher_coin")], ao=False),
-       finish(pile(), "ta_pusher_pile", [coin_mat("ta_pusher_coins")] + [ball_mat(c) for c in "abc"], ao=True, weld=False)]
-obs += [finish(ball(), "ta_pusher_ball_" + c, [ball_mat(c)], ao=False) for c in "abc"]
+obs = [finish(machine(), "ta_pusher_machine", body_mats(), is_dry, body=True),
+       finish(plate(), "ta_pusher_plate", [reflect("ta_pusher_plate", "ta_pusher_plate")], is_dry, ao=False),
+       finish(coin(), "ta_pusher_coin", [coin_mat("ta_pusher_coin")], is_dry, ao=False),
+       finish(pile(), "ta_pusher_pile", [coin_mat("ta_pusher_coins")] + [ball_mat(c) for c in "abc"], is_dry, weld=False)]
+obs += [finish(ball(), "ta_pusher_ball_" + c, [ball_mat(c)], is_dry, ao=False) for c in "abc"]
+obs.append(finish(chair(), "ta_pusher_chair", [reflect("ta_pusher_chair", "ta_pusher_chair", reflectivePower=0.6, specularIntensityMult=0.6)], is_dry))
 stats = {}
 for o in obs:
     c = [v.co for v in o.data.vertices]
@@ -932,13 +772,17 @@ for o in obs:
     d = convert_obj_to_drawable(o)
     d.name = o.name if not o.name.endswith(".001") else o.name[:-4]
     draws.append(d)
-for d, n in zip(draws, ("ta_pusher_machine", "ta_pusher_plate", "ta_pusher_coin", "ta_pusher_pile", "ta_pusher_ball_a", "ta_pusher_ball_b", "ta_pusher_ball_c")):
+for d, n in zip(draws, ("ta_pusher_machine", "ta_pusher_plate", "ta_pusher_coin", "ta_pusher_pile", "ta_pusher_ball_a", "ta_pusher_ball_b", "ta_pusher_ball_c", "ta_pusher_chair")):
     d.name = n
+kit.add_leds(draws[0], LED_POS, LED_COLOR, LED_FALLOFF, LED_EXPONENT, LEDS)
+kit.add_leds(draws[-1], **CHAIR_LED)
 add_bounds(draws[0], [((-SX, -0.500, 0.0), (SX, 0.480, 1.000)), ((-SX, -0.375, 1.000), (SX, 0.480, 1.660)), ((-SX, -0.462, 1.660), (SX, 0.480, 2.076)),
                       ((-0.300, -0.520, 0.540), (0.300, -0.400, 0.610))], "METAL_SOLID_MEDIUM")
+# 椅子は台座・支柱・背もたれだけ。座面まで箱にすると、座るときと立つときに引っ掛かる
+add_bounds(draws[-1], [((-0.200, -0.200, 0.0), (0.200, 0.200, 0.045)), ((-0.050, -0.050, 0.045), (0.050, 0.050, 0.555)), ((-0.200, -0.305, 0.740), (0.200, -0.200, 1.130))], "PLASTIC")
 # 小さい物は遠くで描かない（コインは 12m 以内でしか 1 枚ずつ出さない。台そのものは 80m 以内でだけ置かれる）
 common.make_ytyp("ta_pusher", draws, {"ta_pusher_machine": 80.0, "ta_pusher_plate": 40.0, "ta_pusher_pile": 40.0, "ta_pusher_coin": 20.0,
-                                     "ta_pusher_ball_a": 20.0, "ta_pusher_ball_b": 20.0, "ta_pusher_ball_c": 20.0})
+                                     "ta_pusher_ball_a": 20.0, "ta_pusher_ball_b": 20.0, "ta_pusher_ball_c": 20.0, "ta_pusher_chair": 60.0})
 common.export(OUT)
 json.dump(stats, open(os.path.join(OUT if ARGS else HERE, "pusher_stats.json"), "w", newline="\n"), indent=1)
 common.save_blend(BLEND)

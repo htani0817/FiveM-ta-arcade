@@ -3,7 +3,6 @@
 (() => {
   'use strict';
 
-  const RES = typeof GetParentResourceName === 'function' ? GetParentResourceName() : 'ta-arcade';
   const Q = new URLSearchParams(location.search);
   const PREVIEW = Q.has('preview') && Q.has('pusher');
   const $ = (id) => document.getElementById(id);
@@ -14,57 +13,7 @@
   const hud = $('pusherHud');
   const pips = Array.from({ length: HOLD_MAX }, () => $('puHold').appendChild(document.createElement('i')));
 
-  function post(name, data = {}) {
-    if (PREVIEW) return Promise.resolve({ ok: true });
-    return fetch(`https://${RES}/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json; charset=UTF-8' }, body: JSON.stringify(data) })
-      .then((r) => r.json()).catch(() => null);
-  }
-
-  // =====================================================================
-  // 音（全部その場で合成する）
-  // =====================================================================
-  let ac = null, master = null, noiseBuf = null;
-  function audio() {
-    if (!ac) {
-      ac = new AudioContext();
-      const comp = ac.createDynamicsCompressor(); // コインがまとめて落ちたときに割れないように
-      master = ac.createGain();
-      master.gain.value = 0.55;
-      master.connect(comp).connect(ac.destination);
-      noiseBuf = ac.createBuffer(1, ac.sampleRate * 0.4, ac.sampleRate);
-      const d = noiseBuf.getChannelData(0);
-      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    }
-    if (ac.state === 'suspended') ac.resume();
-    return ac;
-  }
-
-  function partial(freq, dur, vol, when = 0, type = 'sine') {
-    const c = audio(), t = c.currentTime + when;
-    const o = c.createOscillator(), g = c.createGain();
-    o.type = type;
-    o.frequency.value = freq;
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol, t + 0.002);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(master);
-    o.start(t);
-    o.stop(t + dur + 0.02);
-  }
-
-  function noise(freq, q, dur, vol, when = 0) {
-    const c = audio(), t = c.currentTime + when;
-    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
-    s.buffer = noiseBuf;
-    f.type = 'bandpass';
-    f.frequency.value = freq;
-    f.Q.value = q;
-    g.gain.setValueAtTime(vol, t);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    s.connect(f).connect(g).connect(master);
-    s.start(t, Math.random() * 0.2);
-    s.stop(t + dur + 0.02);
-  }
+  const { post, partial, noise } = window.Hud;
 
   // 金属の円板の響き。倍音は整数倍にならない。1 枚ごとに少し高さを変える
   function coin(base, dur, vol, when = 0) {
@@ -76,7 +25,6 @@
     noise(k * 1.6, 1.2, 0.018, vol * 1.4, when);
   }
 
-  const lastAt = {};
   const SFX = {
     throw: () => { coin(3300, 0.10, 0.030); noise(1500, 0.7, 0.11, 0.045, 0.02); },
     wall: () => { coin(3500, 0.10, 0.035); noise(700, 1, 0.04, 0.05); },
@@ -99,14 +47,9 @@
     },
   };
 
+  const play = window.Hud.player(SFX);
   function sfx(name, v) {
-    const f = SFX[name];
-    if (!f) return;
-    const now = performance.now();
-    // 同じ音が一度に重なりすぎないように間を空ける
-    if (now - (lastAt[name] || -1e9) < 28) return;
-    lastAt[name] = now;
-    try { f(v); } catch (e) { /* 音が出なくても遊べる */ }
+    play(name, v);
     if (name === 'win') showWin(v);
   }
 
@@ -174,6 +117,7 @@
     $('puPrice').textContent = `持ちコイン（1枚 ¥${fmt(S.price)}）`;
     setAuto(false);
     scale();
+    window.Hud.showMute();
     applyView(d.view || { hold: 0, need: 0, pool: 0 });
     applyInfo(d.info);
     hud.classList.remove('hidden');
@@ -208,7 +152,7 @@
     $('pudSince').textContent = fmt(x.since);
     const list = Array.isArray(x.history) ? x.history : [];
     $('pudHist').innerHTML = list.length
-      ? list.map((h) => `<li class="${h.t === 'jackpot' ? 'jackpot' : ''}"><span>${KIND[h.t] || ''}</span><span>${fmt(h.g)} 枚</span></li>`).join('')
+      ? list.map((h) => `<li class="${h.t === 'jackpot' ? 'top' : ''}"><span>${KIND[h.t] || ''}</span><span>${fmt(h.g)} 枚</span></li>`).join('')
       : '<li><span>まだありません</span></li>';
     $('pusherData').classList.remove('hidden');
   }

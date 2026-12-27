@@ -1,23 +1,23 @@
--- ta-arcade のパチスロ「夜祭」のリール制御（サーバーとクライアントで同じものを使う）
+-- ta-arcade のスロット「NEON SEVENS」のリール制御（サーバーとクライアントで同じものを使う）
 -- サーバーは内部抽選で決めた「狙う役」を渡し、押した位置から止まる位置を決める。
 -- クライアントは同じ計算で止まる位置を先に出して回転を止め、サーバーが同じ計算で答え合わせをする。
 
 SlotEngine = {}
 local E = SlotEngine
 
--- 図柄 R7=赤7 LN=提灯 BR=BAR BL=ベル SK=スイカ CH=チェリー RP=リプレイ
-E.Symbols = { 'R7', 'LN', 'BR', 'BL', 'SK', 'CH', 'RP' }
+-- 図柄 R7=赤7 DM=ダイヤ BR=BAR BL=ベル SK=スイカ CH=チェリー RP=リプレイ
+E.Symbols = { 'R7', 'DM', 'BR', 'BL', 'SK', 'CH', 'RP' }
 
 -- リール配列（各21コマ）。位置 p で止まると 下段=p 中段=p+1 上段=p+2 が見える。
 -- 回転中は p が増える向きに動く（図柄は上から下へ流れる）。押した位置から最大4コマ滑る。
 -- 並びを変えたら tests/test-engine.js で取りこぼしと「当たっていない役が揃わないこと」を総当たりで確かめる。
 E.Reels = {
     -- 左リール
-    { 'RP', 'BL', 'CH', 'BL', 'LN', 'RP', 'BL', 'SK', 'CH', 'LN', 'RP', 'BL', 'RP', 'BL', 'R7', 'CH', 'BR', 'RP', 'BL', 'R7', 'SK' },
+    { 'RP', 'BL', 'CH', 'BL', 'DM', 'RP', 'BL', 'SK', 'CH', 'DM', 'RP', 'BL', 'RP', 'BL', 'R7', 'CH', 'BR', 'RP', 'BL', 'R7', 'SK' },
     -- 中リール
-    { 'BR', 'BL', 'BR', 'SK', 'RP', 'R7', 'BL', 'LN', 'RP', 'SK', 'BL', 'BR', 'RP', 'BL', 'R7', 'LN', 'RP', 'SK', 'BL', 'CH', 'RP' },
+    { 'BR', 'BL', 'BR', 'SK', 'RP', 'R7', 'BL', 'DM', 'RP', 'SK', 'BL', 'BR', 'RP', 'BL', 'R7', 'DM', 'RP', 'SK', 'BL', 'CH', 'RP' },
     -- 右リール
-    { 'CH', 'RP', 'BR', 'BL', 'SK', 'R7', 'RP', 'LN', 'BL', 'BR', 'RP', 'SK', 'BL', 'RP', 'R7', 'BL', 'BR', 'RP', 'SK', 'LN', 'BL' },
+    { 'CH', 'RP', 'BR', 'BL', 'SK', 'R7', 'RP', 'DM', 'BL', 'BR', 'RP', 'SK', 'BL', 'RP', 'R7', 'BL', 'BR', 'RP', 'SK', 'DM', 'BL' },
 }
 E.Size = 21
 E.MaxSlip = 4
@@ -38,7 +38,7 @@ E.Combos = {
     suika  = { sym = { 'SK', 'SK', 'SK' }, pay = 6, label = 'スイカ' },
     cherry = { sym = { 'CH', '*', '*' }, pay = 2, label = 'チェリー' },
     big    = { sym = { 'R7', 'R7', 'R7' }, pay = 0, label = 'BIG' },
-    reg    = { sym = { 'LN', 'LN', 'LN' }, pay = 0, label = 'REG' },
+    reg    = { sym = { 'DM', 'DM', 'DM' }, pay = 0, label = 'REG' },
 }
 E.ComboOrder = { 'replay', 'bell', 'suika', 'cherry', 'big', 'reg' }
 E.BonusBellPay = 15 -- ボーナス中のベルの払い出し

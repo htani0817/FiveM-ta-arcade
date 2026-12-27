@@ -8,93 +8,16 @@
 #       tex/ta_pusher_coin_d|n|s.dds  … コイン（表・裏・縁）
 #       tex/ta_pusher_ball_a|b|c_d.dds, ta_pusher_ball_s.dds … 玉（緑・青・紫）
 #       tex/ta_pusher_glass_*.dds, ta_pusher_env.dds
+#       tex/ta_pusher_chair_d|n|s.dds … 椅子（黒い革・縫い目・クロム・樹脂・ゴム）
 #       tex/pusher_uv.json            … アトラスの中の場所。build_pusher.py が UV に使う
 # 法線は OpenGL 式（緑が上）。スペキュラーは R = 強さ、G = つや
-import io, json, math, os, struct, sys
+import json, math, os, sys
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageChops
+from PIL import Image, ImageDraw, ImageFilter
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-TEX = os.path.join(HERE, "tex")
-PNG = sys.argv[1] if len(sys.argv) > 1 else None  # 確認用の PNG を置く場所（省略すると作らない）
-rng = np.random.default_rng(20261226)
+from texkit import *
 
-F_NUM = "C:/Windows/Fonts/bahnschrift.ttf"
-F_HEAVY = "C:/Windows/Fonts/ariblk.ttf"
-F_BOLD = "C:/Windows/Fonts/arialbd.ttf"
-F_JP = "C:/Windows/Fonts/YuGothB.ttc"
-
-INK = (10, 11, 14)
-SILVER = (198, 202, 210)
-
-uv = {"art": {"size": [2048, 2048]}, "mtl": {"size": [2048, 2048]}, "glow": {"size": [1024, 1024]}, "coin": {"size": [512, 512]}, "plate": {"size": [1024, 1024]}}
-
-
-def font(p, s):
-    return ImageFont.truetype(p, int(s))
-
-
-# ---------------------------------------------------------------------------
-# 雑音・法線・DDS
-# ---------------------------------------------------------------------------
-def noise(h, w, ch, cw):
-    g = rng.random((ch, cw)).astype(np.float32)
-    im = Image.fromarray(g, "F").resize((w, h), Image.Resampling.BICUBIC)
-    return np.asarray(im)
-
-
-def fbm(h, w, base=4, octaves=5):
-    out, amp, tot = np.zeros((h, w), np.float32), 1.0, 0.0
-    asp = max(1, round(w / h * base)), max(1, round(h / w * base))
-    for o in range(octaves):
-        out += noise(h, w, min(h, max(base, asp[1]) * 2 ** o + 1), min(w, max(base, asp[0]) * 2 ** o + 1)) * amp
-        tot += amp
-        amp *= 0.5
-    return out / tot
-
-
-def normal_from(h, k):
-    dx, dy = np.gradient(h, axis=1), np.gradient(h, axis=0)
-    nx, ny, nz = -dx * k, dy * k, np.ones_like(h)
-    l = np.sqrt(nx * nx + ny * ny + nz * nz)
-    return np.stack([nx / l, ny / l, nz / l], -1) * 0.5 + 0.5
-
-
-def write_dds(name, arr, normal=False, fmt="DXT1"):
-    mode = "RGBA" if arr.shape[-1] == 4 else "RGB"
-    im = Image.fromarray((np.clip(arr, 0, 1) * 255 + 0.5).astype(np.uint8), mode)
-    levels, w, h, cur = [], im.width, im.height, im
-    while True:
-        bio = io.BytesIO()
-        cur.save(bio, "DDS", pixel_format=fmt)
-        levels.append(bio.getvalue()[128:])
-        if min(w, h) <= 4:
-            break
-        w, h = w // 2, h // 2
-        cur = im.resize((w, h), Image.Resampling.BOX)
-        if normal:
-            a = np.asarray(cur).astype(np.float32) / 127.5 - 1
-            a /= np.maximum(np.linalg.norm(a, axis=-1, keepdims=True), 1e-6)
-            cur = Image.fromarray(((a * 0.5 + 0.5) * 255 + 0.5).astype(np.uint8), "RGB")
-    hdr = struct.pack("<4s7I", b"DDS ", 124, 0x1 | 0x2 | 0x4 | 0x1000 | 0x20000 | 0x80000, im.height, im.width, len(levels[0]), 0, len(levels))
-    hdr += b"\0" * 44 + struct.pack("<2I4s5I", 32, 0x4, fmt.encode(), 0, 0, 0, 0, 0) + struct.pack("<5I", 0x8 | 0x1000 | 0x400000, 0, 0, 0, 0)
-    with open(os.path.join(TEX, name + ".dds"), "wb") as f:
-        f.write(hdr + b"".join(levels))
-    if PNG:
-        os.makedirs(PNG, exist_ok=True)
-        im.save(os.path.join(PNG, name + ".png"))
-    print("wrote", name, im.size, "mips", len(levels))
-
-
-def lerp(a, b, t):
-    return tuple(a[i] + (b[i] - a[i]) * t for i in range(3))
-
-
-def vgrad(w, h, stops):
-    ys = np.linspace(0, 1, h)
-    ps = [s[0] for s in stops]
-    a = np.stack([np.interp(ys, ps, [s[1][c] for s in stops]) for c in range(3)], -1)
-    return Image.fromarray(np.repeat(a[:, None, :], w, 1).astype(np.uint8), "RGB")
+uv = {"art": {"size": [2048, 2048]}, "mtl": {"size": [2048, 2048]}, "glow": {"size": [1024, 1024]}, "coin": {"size": [512, 512]}, "plate": {"size": [1024, 1024]}, "chair": {"size": [1024, 1024]}}
 
 
 # ---------------------------------------------------------------------------
@@ -103,22 +26,6 @@ def vgrad(w, h, stops):
 C = 512
 cd = np.zeros((C, C, 3), np.float32)
 ch = np.zeros((C, C), np.float32)
-
-
-def star(c, r, k=0.42, rot=0.0):
-    return [(c[0] + math.sin(rot + i * math.pi / 5) * (r if i % 2 == 0 else r * k), c[1] - math.cos(rot + i * math.pi / 5) * (r if i % 2 == 0 else r * k)) for i in range(10)]
-
-
-def ring_text(im, text, r, size, start, step, fill, inward=False):
-    """円に沿って文字を並べる（start・step は度。inward なら下側を左から読める向き）"""
-    n = im.width
-    for i, ch_ in enumerate(text):
-        t = Image.new("L", (int(size * 2), int(size * 2)), 0)
-        ImageDraw.Draw(t).text((size, size), ch_, font=font(F_HEAVY, size), fill=255, anchor="mm")
-        a = start + step * i
-        t = t.rotate((180 - a) if inward else -a, Image.Resampling.BICUBIC)
-        x, y = n / 2 + math.sin(math.radians(a)) * r, n / 2 - math.cos(math.radians(a)) * r
-        im.paste(fill, (int(x - size), int(y - size)), t)
 
 
 def coin_face(front):
@@ -178,77 +85,9 @@ def make_coin():
     write_dds("ta_pusher_coin_s", np.stack([np.clip(0.34 + (ch - 0.4) * 0.35, 0.12, 0.6), np.full((C, C), 0.50, np.float32), np.full((C, C), 0.5, np.float32)], -1))
 
 
-def rgb(c):
-    return np.array(c, np.float32) / 255
-
-
 make_coin()
 if "coin" in sys.argv[2:]:  # 絵の元（make_pusher_art.py）を描く前に、コインだけ要るとき
     sys.exit(0)
-
-# ---------------------------------------------------------------------------
-# 絵の部品
-# ---------------------------------------------------------------------------
-def art_src(name, w=None, h=None):
-    """Blender で描いた絵（背景は透明）を読む"""
-    im = Image.open(os.path.join(TEX, "src", name + ".png")).convert("RGBA")
-    if name != "logo":  # 強い光で白くなった所を金色へ寄せる
-        a = np.asarray(im).astype(np.float32)
-        y = a[..., :3] @ np.array([0.30, 0.59, 0.11], np.float32)
-        g = np.stack([np.interp(y, (0, 60, 130, 200, 255), c) for c in ((0, 92, 186, 244, 255), (0, 54, 126, 202, 238), (0, 14, 40, 104, 176))], -1)
-        a[..., :3] = a[..., :3] * 0.35 + g * 0.65
-        im = Image.fromarray(a.astype(np.uint8), "RGBA")
-    if name == "logo":
-        im = im.crop(im.getchannel("A").point(lambda v: 255 if v > 20 else 0).getbbox())
-    if w:
-        im = im.resize((int(w), int(h or im.height * w / im.width)), Image.Resampling.LANCZOS)
-    return im
-
-
-def tone(im, k, a=1.0):
-    """明るさ k 倍、濃さ a 倍"""
-    r, g, b, al = im.split()
-    f = lambda c: c.point(lambda v: min(255, int(v * k)))
-    return Image.merge("RGBA", (f(r), f(g), f(b), al.point(lambda v: int(v * a))))
-
-
-def fade(im, stops):
-    """上から下への濃さの変化をつける。stops = [(縦の位置, 濃さ)]"""
-    y = np.interp(np.linspace(0, 1, im.height), [q[0] for q in stops], [q[1] for q in stops])
-    al = np.asarray(im.getchannel("A")).astype(np.float32) * y[:, None]
-    im = im.copy()
-    im.putalpha(Image.fromarray(al.astype(np.uint8)))
-    return im
-
-
-def backdrop(w, h, cx, cy, r, base=(5, 7, 12), glow=(22, 52, 104)):
-    """黒から紺へにじむ背景。縞が出ないように、ごく弱い雑音を混ぜる"""
-    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-    k = np.exp(-(np.hypot(xx - cx, yy - cy) / r) ** 2)[..., None]
-    a = np.array(base, np.float32) + np.array(glow, np.float32) * k + rng.normal(0, 0.7, (h, w, 1))
-    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGB")
-
-
-def over(im, layer, x, y):
-    im.paste(layer, (int(x), int(y)), layer)
-
-
-def drop_shadow(im, layer, x, y, r, k=0.8):
-    pad = r * 3
-    m = Image.new("L", (layer.width + pad * 2, layer.height + pad * 2), 0)
-    m.paste(layer.getchannel("A"), (pad, pad))
-    m = m.filter(ImageFilter.GaussianBlur(r)).point(lambda v: int(v * k))
-    im.paste((0, 0, 0), (int(x - pad), int(y - pad + r * 0.6)), m)
-
-
-def spaced(d, xy, text, f, gap, **kw):
-    """字間を空けて中央ぞろえで書く"""
-    ws = [f.getlength(c) for c in text]
-    x = xy[0] - (sum(ws) + gap * (len(text) - 1)) / 2
-    for c, w in zip(text, ws):
-        d.text((x, xy[1]), c, font=f, anchor="lm", **kw)
-        x += w + gap
-
 
 # ---------------------------------------------------------------------------
 # 絵のアトラス
@@ -268,10 +107,6 @@ def put_art(name, im, x, y, metal=None):
         ART_H[y:y + im.height, x:x + im.width] += g
         ART_S[y:y + im.height, x:x + im.width, 0] = 0.50 + g * 0.40
         ART_S[y:y + im.height, x:x + im.width, 1] = 0.85 - g * 0.20
-
-
-def down(im, k=2):
-    return im.resize((im.width // k, im.height // k), Image.Resampling.LANCZOS)
 
 
 # 側板: 黒から紺の地に、舞い落ちるコインと山。1 m × 2.04 m（奥行 × 高さ）
@@ -401,18 +236,6 @@ def put_mtl(name, col, h, sp, x=None, y=None):
     M_S[y:y + n, x:x + n] = sp
     m = 10 if n == 256 else 4  # 隣の色がにじまないように内側だけを使う
     uv["mtl"][name] = [x + m, y + m, n - 2 * m, n - 2 * m]
-
-
-def hair(n, axis, k=1.0, soft=40):  # ヘアライン。axis の向きに長い筋
-    a = rng.random((n, n)).astype(np.float32)
-    im = Image.fromarray(a, "F")
-    im = im.resize((max(2, n // soft), n) if axis == 0 else (n, max(2, n // soft)), Image.Resampling.BOX).resize((n, n), Image.Resampling.BICUBIC)
-    r = np.asarray(im)
-    return (r - r.mean()) / (r.std() + 1e-6) * k
-
-
-def shade(c, n, v):
-    return np.clip(rgb(c)[None, None, :] * (1 + v[..., None]), 0, 1)
 
 
 N = 256
@@ -547,45 +370,14 @@ def marquee():
 put_glow("marquee", marquee(), 0, 0)
 
 
-def bar(w, h, stops):
-    return vgrad(w, h, stops)
-
-
 put_glow("led", bar(1024, 24, [(0, (190, 208, 236)), (0.5, (255, 250, 244)), (1, (190, 208, 236))]), 0, 448, 6)
 put_glow("led_red", bar(1024, 24, [(0, (190, 20, 10)), (0.5, (255, 96, 50)), (1, (190, 20, 10))]), 0, 476, 6)
-
-
-def button(col, hi, text, tcol=(255, 255, 255)):
-    n = 384
-    yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)
-    r = np.hypot(xx - n / 2, yy - n / 2) / (n / 2)
-    t = np.clip(1 - r, 0, 1) ** 0.7
-    c = rgb(col) * 0.55 + (rgb(hi) - rgb(col) * 0.55) * t[..., None]
-    im = Image.fromarray((np.clip(c, 0, 1) * 255).astype(np.uint8), "RGB")
-    if text:
-        ImageDraw.Draw(im).text((n / 2, n / 2), text, font=font(F_JP, 92), fill=tcol, anchor="mm")
-    return down(im, 2)
 
 
 put_glow("btn_in", button((206, 24, 20), (255, 104, 84), "投入"), 0, 512)
 put_glow("btn_out", button((196, 202, 214), (255, 255, 255), "精算", (24, 26, 30)), 200, 512)
 put_glow("lamp_red", bar(192, 192, [(0, (150, 10, 8)), (0.5, (255, 70, 50)), (1, (150, 10, 8))]), 600, 512, 20)
 put_glow("lamp", bar(192, 192, [(0, (120, 170, 255)), (0.5, (236, 244, 255)), (1, (120, 170, 255))]), 400, 512, 20)
-
-
-def signbox(w, h, text, bg, fg, f=F_BOLD, s=0.6):
-    im = Image.new("RGB", (w * 2, h * 2), bg)
-    d = ImageDraw.Draw(im)
-    d.rectangle([6, 6, w * 2 - 7, h * 2 - 7], outline=fg, width=4)
-    d.text((w, h), text, font=font(f, h * 2 * s), fill=fg, anchor="mm")
-    return down(im)
-
-
-def caption(w, h, text, size):
-    """黒い地に白い字だけの札。右どなりに数字の窓が付く"""
-    im = Image.new("RGB", (w * 2, h * 2), INK)
-    spaced(ImageDraw.Draw(im), (w, h), text, font(F_JP, size * 2), 4, fill=(236, 240, 248))
-    return down(im)
 
 
 put_glow("next_l", caption(376, 96, "抽選まで 玉あと", 46), 0, 836)
@@ -635,6 +427,98 @@ for cx, cy, w, h2, k in ((0.25, 0.20, 0.10, 0.05, 0.9), (0.72, 0.26, 0.13, 0.045
     env += (m * k)[..., None] * np.array([1.0, 0.95, 0.86])
 env = np.asarray(Image.fromarray((np.clip(env, 0, 1) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(3))).astype(np.float32) / 255
 write_dds("ta_pusher_env", env)
+
+# ---------------------------------------------------------------------------
+# 椅子のアトラス。左に座面と背もたれの革（縫い目まで描いた 1 枚もの）、右に帯・無地の革・金属と樹脂
+# 縫い目の場所は build_pusher.py がふくらみを付けるのにも使うので、寸法（m）を pusher_uv.json へ書いておく
+# ---------------------------------------------------------------------------
+PX = 600 / 0.56  # 革の細かさ（1m あたりの画素）
+CD = [np.zeros((1024, 1024, 3), np.float32) for _ in range(3)]
+CD[1][...] = (0.5, 0.5, 1.0)
+
+
+def pebble(h, w, cell):
+    """革のしぼ。粒の境目（いちばん近い点と 2 番目に近い点の距離の差が 0 の所）がへこむ"""
+    gh, gw = int(h / cell) + 3, int(w / cell) + 3
+    oy, ox = rng.random((gh, gw)).astype(np.float32), rng.random((gh, gw)).astype(np.float32)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32) / cell + 1
+    iy, ix = yy.astype(int), xx.astype(int)
+    f1, f2 = np.full((h, w), 9.0, np.float32), np.full((h, w), 9.0, np.float32)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            jy, jx = iy + dy, ix + dx
+            d = np.hypot(jy + oy[jy, jx] - yy, jx + ox[jy, jx] - xx)
+            f2 = np.where(d < f1, f1, np.minimum(f2, d))
+            f1 = np.minimum(f1, d)
+    return np.clip((f2 - f1) / 0.45, 0, 1) ** 0.6
+
+
+def leather(h, w):
+    """無地の黒い革の（色・凹凸（画素）・つや）"""
+    g = pebble(h, w, 4.6) * 0.75 + pebble(h, w, 9.0) * 0.45
+    b = fbm(h, w, 3, 5) - 0.5
+    v = (g - 0.8) * 0.22 + b * 0.15
+    return shade((33, 33, 36), 0, v), g * 0.45 + b * 1.2, np.stack([0.30 + g * 0.06 - b * 0.04, 0.50 - b * 0.10, np.full((h, w), 0.5, np.float32)], -1)
+
+
+def sew(col, hh, sp, d, along, on):
+    """縫い目。d = 線からの距離、along = 線に沿った長さ（画素）、on = 縫い目のある所"""
+    fold = np.exp(-(d / 2.2) ** 2) * on
+    soft = np.exp(-(d / 11.0) ** 2) * on
+    hh -= fold * 2.6 + soft * 3.2
+    col *= (1 - fold * 0.75 - soft * 0.25)[..., None]
+    st = np.clip(1.4 - np.abs(np.abs(d) - 6.0), 0, 1) * np.clip((4.2 - np.abs(along % 11 - 5.5)) * 0.9, 0, 1) * on
+    hh += st * 1.3
+    col += (rgb((128, 130, 136)) - col) * (st * 0.85)[..., None]
+    sp *= (1 - np.maximum(fold, st) * 0.5)[..., None]
+
+
+def cushion(H, W, g):
+    """縫い目のある革。真ん中に縫い込みの四角、その中に横の縫い目"""
+    col, hh, sp = leather(H, W)
+    y, x = np.mgrid[0:H, 0:W].astype(np.float32)
+    x, y = x + 0.5 - W / 2, H / 2 - y - 0.5
+    px, py, r, cy = g["panel"][0] * PX, g["panel"][1] * PX, g["panel"][2] * PX, g["panel"][3] * PX
+    qx, qy = np.abs(x) - (px - r), np.abs(y - cy) - (py - r)
+    sd = np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - r  # 角の丸い四角までの距離（中は負）
+    inside = np.clip(-sd / 3, 0, 1)
+    for t in g["lines"]:
+        sew(col, hh, sp, y - t * PX, x, inside)
+    sew(col, hh, sp, sd, np.where(qx > qy, y, x), np.ones_like(x))
+    return col, hh, sp
+
+
+def put_chair(name, x, y, col, nrm, sp, m=2):
+    h, w = col.shape[:2]
+    for dst, src in zip(CD, (col, nrm, sp)):
+        dst[y:y + h, x:x + w] = src
+    uv["chair"][name] = [x + m, y + m, w - 2 * m, h - 2 * m]
+
+
+# 縫い目の場所（m。中心から）: panel = 半分の幅・半分の奥行・角の丸み・奥行の中心、lines = 横の縫い目
+GEO = {"seat": {"panel": [0.152, 0.146, 0.045, -0.006], "lines": [round(-0.006 + 0.0584 * k, 4) for k in (-1.5, -0.5, 0.5, 1.5)]},
+       "back": {"panel": [0.138, 0.140, 0.045, 0.0], "lines": [round(0.0560 * k, 4) for k in (-1.5, -0.5, 0.5, 1.5)]}}
+uv["chair"].update(geo=GEO, px=PX)
+for name, y, H in (("seat", 0, 548), ("back", 556, 468)):
+    c, hh, sp = cushion(H, 600, GEO[name])
+    put_chair(name, 0, y, c, normal_from(hh, 0.55), sp, 0)
+c, hh, sp = leather(96, 408)  # 座面の横の帯（上下に縫い目）
+yy, xx = np.mgrid[0:96, 0:408].astype(np.float32)
+for t in (14, 82):
+    sew(c, hh, sp, yy - t, xx, np.ones_like(xx))
+put_chair("band", 608, 0, c, normal_from(hh, 0.55), sp)
+c, hh, sp = leather(200, 408)
+put_chair("leather", 608, 104, c, normal_from(hh, 0.55), sp)
+g = fbm(200, 408, 130, 2) - 0.5  # 裏の殻と台座の覆い。細かい梨地の樹脂
+put_chair("shell", 608, 312, shade((25, 25, 27), 0, g * 0.25), normal_from(g * 1.4, 0.6), np.stack([0.26 + g * 0.15, 0.42 + g * 0.2, np.full_like(g, 0.5)], -1))
+for name, x, y in (("chrome", 608, 520), ("plastic", 816, 520), ("rubber", 608, 728), ("steel", 816, 728)):
+    put_chair(name, x, y, *(cut(src, uv["mtl"][name], (200, 200)) for src in (M_D, M_N, M_S)), 4)
+put_chair("dark", 608, 936, *(cut(src, uv["mtl"]["dark"], (200, 88)) for src in (M_D, M_N, M_S)), 4)
+rib = np.repeat(np.clip(np.abs((np.arange(88, dtype=np.float32) % 11) - 5.5) - 1.5, 0, 2)[:, None], 200, 1)  # 足掛けのゴム。すべり止めの溝
+put_chair("tread", 816, 936, shade((30, 30, 31), 0, rib * 0.16 - 0.2), normal_from(rib * 1.6, 0.7), np.ones((88, 200, 3), np.float32) * np.array([0.20, 0.30, 0.5], np.float32), 2)
+write_dds("ta_pusher_chair_d", CD[0])
+write_dds("ta_pusher_chair_n", CD[1], normal=True)
+write_dds("ta_pusher_chair_s", half2(CD[2]))
 
 json.dump(uv, open(os.path.join(TEX, "pusher_uv.json"), "w", encoding="utf-8", newline="\n"), ensure_ascii=False, indent=1)
 print("ok")

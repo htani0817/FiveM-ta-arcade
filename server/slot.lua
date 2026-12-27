@@ -1,4 +1,4 @@
--- ta-arcade のパチスロ「夜祭」: 内部抽選、払い出し、お金の出し入れ、管理者の「確実に当たり」
+-- ta-arcade のスロット「NEON SEVENS」: 内部抽選、払い出し、お金の出し入れ、周りの人への知らせ、管理者の「確実に当たり」
 local A = Arcade
 local E = SlotEngine
 local C = Config.Slot
@@ -12,6 +12,17 @@ local sessions = {} -- [src] = { id, src, credit, citizenid, force }
 local function publicData(m)
     local d = m.data
     return { total = d.total or 0, big = d.big or 0, reg = d.reg or 0, since = d.since or 0, history = d.history or {} }
+end
+
+-- 近くで見ている人が、台を今の姿にするのに要るもの
+local function watchState(m)
+    local st = m.state
+    local s = m.seat and sessions[m.seat]
+    local stopped = {}
+    for i = 1, 3 do stopped[i] = st.game ~= nil and st.game.stopped[i] ~= nil end
+    local pos = {}
+    for i = 1, 3 do pos[i] = st.game and st.game.stopped[i] or st.pos[i] end
+    return { pos = pos, run = st.game ~= nil, stopped = stopped, credit = s and s.credit or 0, won = st.won, pay = st.pay }
 end
 
 local function seatInfo(m, s)
@@ -45,9 +56,13 @@ A.registerGame('slot', {
             replay = false,  -- 次のゲームはリプレイ（掛け金なし）
             game = nil,      -- レバーを叩いてから止めるまでの情報
             lastLever = 0,
+            pos = { 17, 3, 3 }, -- リールが止まっている位置（台のモデルの最初の出目）
+            won = 0,         -- ボーナスで獲得した枚数（終わったあとも次のゲームまで残す）
+            pay = 0,         -- 前のゲームの払い出し
         }
     end,
     lamp = function(m) return m.state.lamp end,
+    watch = { range = C.WatchDistance + 6.0, state = watchState },
     publicData = publicData,
     adminState = function(m)
         local st = m.state
@@ -142,6 +157,7 @@ local function finishGame(m, s, presses)
 
     if bonusMode then
         st.bonusPay = st.bonusPay + pay
+        st.won = st.bonusPay
         if st.bonusPay >= C.Bonus[st.mode].endPay then
             st.mode = 'normal'
             st.bonusPay = 0
@@ -154,6 +170,7 @@ local function finishGame(m, s, presses)
             started = got
             st.mode = got
             st.bonusPay = 0
+            st.won = 0
             st.carried = nil
             st.lamp = false
             d[got] = d[got] + 1
@@ -165,6 +182,7 @@ local function finishGame(m, s, presses)
         end
         st.replay = got == 'replay'
     end
+    st.pos, st.pay = pos, pay
     A.markDirty(m)
 
     -- 払い出しはクレジットへ。上限を超えた分は現金で受け取る
@@ -174,9 +192,10 @@ local function finishGame(m, s, presses)
         cashOut = payCash(s, s.credit - C.MaxCredit, 'ta-arcade スロット 払い出し')
         s.credit = C.MaxCredit
     end
+    A.tell(m, 'ta-arcade:slot:result', { stops = pos, pay = pay, got = got, credit = s.credit, won = st.won })
     A.broadcastState(m)
     return {
-        ok = true, stops = pos, pay = pay, got = got, started = started, fixed = fixed,
+        ok = true, stops = pos, pay = pay, got = got, started = started, fixed = fixed, credit = s.credit, won = st.won,
         cashOut = cashOut, info = seatInfo(m, s),
     }
 end
@@ -189,6 +208,8 @@ function A.slotLeave(src, dropped)
         -- 止める前に離れたら、順押しで止めたことにする（掛けたメダルの分の払い出しは受け取れる）
         if m.state.game then finishGame(m, s, { { reel = 1, press = 0 }, { reel = 2, press = 0 }, { reel = 3, press = 0 } }) end
         m.seat = nil
+        m.state.pay = 0
+        A.tell(m, 'ta-arcade:watchState', watchState(m)) -- クレジットの表示を 0 に戻す
         A.markDirty(m)
         A.broadcastState(m)
     end
@@ -263,10 +284,27 @@ lib.callback.register('ta-arcade:slot:lever', function(src, id)
         lamp = (stops or math.random() < C.LampPreChance) and 'pre' or 'post'
         if lamp == 'pre' then st.lamp = true end
     end
-    st.game = { want = want, lamp = lamp, stops = stops }
+    st.game = { want = want, lamp = lamp, stops = stops, stopped = {} }
+    st.pay = 0
+    if st.mode == 'normal' then st.won = 0 end
     st.lastLever = A.now()
     if lamp == 'pre' then A.broadcastState(m) end
-    return { ok = true, want = want, stops = stops, paidYen = paidYen, info = seatInfo(m, s) }
+    A.tell(m, 'ta-arcade:slot:spin', s.credit, st.won)
+    return { ok = true, want = want, stops = stops, paidYen = paidYen, won = st.won, info = seatInfo(m, s) }
+end)
+
+-- 1 つ目と 2 つ目のリールを止めた（3 つ目は slot:stop で届く）。周りの人に見せるためだけに使い、結果は slot:stop で決める
+RegisterNetEvent('ta-arcade:slot:press', function(id, reel, press)
+    local s, m = seated(source, id)
+    local g = s and m.state.game
+    reel, press = math.tointeger(tonumber(reel)), math.tointeger(tonumber(press))
+    if not g or not reel or not press or reel < 1 or reel > 3 or press < 0 or press >= E.Size then return end
+    local n = 0
+    for _ in pairs(g.stopped) do n = n + 1 end
+    if g.stopped[reel] or n >= 2 then return end
+    local stop = g.stops and g.stops[reel] or E.decide(g.want, g.stopped, reel, press)
+    g.stopped[reel] = stop
+    A.tell(m, 'ta-arcade:slot:press', reel, stop)
 end)
 
 lib.callback.register('ta-arcade:slot:stop', function(src, id, presses)

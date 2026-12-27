@@ -3,22 +3,26 @@ game 'gta5'
 lua54 'yes'
 
 name 'ta-arcade'
-description 'Arcade games for the town. Pachislot "Yomatsuri", pachinko "Yoihanabi" and a coin pusher with custom machine and chair props, admin console and cash betting'
+description 'Arcade games for the town. Slot "NEON SEVENS", pachinko "NOVA DROP" and a coin pusher, all played on the machines in the world, with custom props, admin console and cash betting'
 author 'Tani'
-version '3.5.0'
+version '4.0.0'
 
 ui_page 'html/index.html'
 
 files {
     'html/index.html',
-    'html/style.css',
-    'html/app.js',
-    'html/admin.css',
-    'html/admin.js',
+    'html/hud.css',
+    'html/hud.js',
+    'html/slot.js',
     'html/pachi.css',
     'html/pachi.js',
+    'html/pachi_times.js',
+    'html/pachi_lcd.html',
+    'html/pachi_lcd.js',
     'html/pusher.css',
     'html/pusher.js',
+    'html/admin.css',
+    'html/admin.js',
     'html/img/*.png',
     'stream/ta_slot.ytyp',
     'stream/ta_pachi.ytyp',
@@ -39,6 +43,7 @@ shared_scripts {
 
 client_scripts {
     'client/main.lua',
+    'client/stage.lua',
     'client/slot.lua',
     'client/pachi.lua',
     'client/pusher.lua',
@@ -48,6 +53,7 @@ client_scripts {
 server_scripts {
     '@oxmysql/lib/MySQL.lua',
     'server/main.lua',
+    'server/watch.lua',
     'server/slot.lua',
     'server/pachi_physics.lua',
     'server/pachi_engine.lua',

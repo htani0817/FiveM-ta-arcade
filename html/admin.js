@@ -163,7 +163,7 @@
     return `<div class="a-graph">
       <div class="cap"><span>${G.cap}</span><span class="a-num">${hist.length ? '古い順' : 'まだありません'}</span></div>
       <div class="bars">${bars}</div>
-      <div class="legend"><span><i style="background:var(--a-shu)"></i>${G.hotLabel}</span><span><i style="background:#4a4540"></i>${G.coldLabel}</span><span><i style="box-shadow:inset 0 0 0 1px var(--a-muted)"></i>現在</span></div>
+      <div class="legend"><span><i style="background:var(--a-mark)"></i>${G.hotLabel}</span><span><i style="background:#4a4a50"></i>${G.coldLabel}</span><span><i style="box-shadow:inset 0 0 0 1px var(--a-muted)"></i>現在</span></div>
     </div>`;
   }
 
@@ -427,7 +427,8 @@
         <dt>状態</dt><dd>${MODE[info.mode] || '—'}</dd>
         <dt>持ち越し</dt><dd>${a.carried ? `<i class="a-dot"></i>${a.carried.toUpperCase()}` : 'なし'}</dd>
         <dt>告知ランプ</dt><dd>${info.lamp ? '<i class="a-dot"></i>点灯' : '消灯'}</dd>
-      </dl>`;
+      </dl>
+      <div class="note">G か Esc で閉じて、台に戻る</div>`;
     return true;
   }
 
@@ -469,7 +470,8 @@
       </div>
       <dl>
         ${GAMES.pachi.state(info).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}
-      </dl>`;
+      </dl>
+      <div class="note">G か Esc で閉じて、台に戻る</div>`;
     return true;
   }
 
@@ -541,27 +543,27 @@
   };
   if (PREVIEW && Q.has('admin')) {
     window.addEventListener('load', () => open({
-      games: [{ name: 'slot', label: 'パチスロ 夜祭', settings: true, defaultSetting: 1 }, { name: 'pachi', label: 'パチンコ 宵花火', settings: true, defaultSetting: 1 }, { name: 'pusher', label: 'コインプッシャー', settings: true, defaultSetting: 1 }],
+      games: [{ name: 'slot', label: 'スロット NEON SEVENS', settings: true, defaultSetting: 1 }, { name: 'pachi', label: 'パチンコ NOVA DROP', settings: true, defaultSetting: 1 }, { name: 'pusher', label: 'コインプッシャー', settings: true, defaultSetting: 1 }],
       defaultSetting: 1,
       unpaid: Q.has('unpaid') ? { count: 2, total: 12400000 } : null,
       select: Q.has('pachi') ? 8 : Q.has('pusher') ? 12 : null,
       machines: [
-        { id: 8, game: 'pachi', label: 'パチンコ 宵花火', x: -1202.0, y: -1563.8, z: 4.6, h: 35, dist: 4.5, setting: 3, busy: true, seatName: '佐藤 花子', lamp: true,
+        { id: 8, game: 'pachi', label: 'パチンコ NOVA DROP', x: -1202.0, y: -1563.8, z: 4.6, h: 35, dist: 4.5, setting: 3, busy: true, seatName: '佐藤 花子', lamp: true,
           data: { total: 2210, kakuhen: 7, normal: 5, since: 64, history: [{ t: 'kakuhen', g: 31, r: 10 }, { t: 'kakuhen', g: 12, r: 4 }, { t: 'normal', g: 402, r: 4 }, { t: 'kakuhen', g: 88, r: 4 }, { t: 'normal', g: 251, r: 10 }, { t: 'kakuhen', g: 143, r: 4 }] },
           state: { mode: 'kakuhen', jitanLeft: 0, hold: 3, spin: { stage: 'none', hit: false }, jackpot: null } },
         { id: 12, game: 'pusher', label: 'コインプッシャー', x: -1203.1, y: -1564.6, z: 4.6, h: 35, dist: 4.6, setting: 2, busy: true, seatName: '鈴木 一郎', lamp: true,
           data: { total: 4210, paid: 4066, jackpot: 1, mid: 6, small: 31, since: 318, pool: 100, history: [{ t: 'mid', g: 402 }, { t: 'jackpot', g: 1180 }, { t: 'mid', g: 96 }, { t: 'mid', g: 733 }, { t: 'mid', g: 251 }] },
           state: { hold: 2, queue: 84, pool: 100, coins: 168, orbs: 1, need: 2, running: true, jp: true, tail: false, spin: null } },
-        { id: 3, game: 'slot', label: 'パチスロ 夜祭', x: -1201.4, y: -1563.2, z: 4.6, h: 35, dist: 4.2, setting: 4, busy: true, seatName: '山田 太郎', lamp: true,
+        { id: 3, game: 'slot', label: 'スロット NEON SEVENS', x: -1201.4, y: -1563.2, z: 4.6, h: 35, dist: 4.2, setting: 4, busy: true, seatName: '山田 太郎', lamp: true,
           data: { total: 1834, big: 6, reg: 4, since: 142, history: [{ t: 'big', g: 88 }, { t: 'reg', g: 301 }, { t: 'big', g: 46 }, { t: 'big', g: 412 }, { t: 'reg', g: 157 }, { t: 'big', g: 233 }, { t: 'reg', g: 19 }, { t: 'big', g: 264 }] },
           state: { mode: 'normal', carried: 'big', bonusPay: 0, lamp: true } },
-        { id: 4, game: 'slot', label: 'パチスロ 夜祭', x: -1200.9, y: -1562.7, z: 4.6, h: 35, dist: 4.8, setting: 1, busy: false, lamp: false,
+        { id: 4, game: 'slot', label: 'スロット NEON SEVENS', x: -1200.9, y: -1562.7, z: 4.6, h: 35, dist: 4.8, setting: 1, busy: false, lamp: false,
           data: { total: 922, big: 2, reg: 1, since: 377, history: [{ t: 'big', g: 301 }, { t: 'reg', g: 96 }, { t: 'big', g: 148 }] },
           state: { mode: 'normal', carried: null, bonusPay: 0, lamp: false } },
-        { id: 5, game: 'slot', label: 'パチスロ 夜祭', x: -1200.4, y: -1562.2, z: 4.6, h: 35, dist: 5.3, setting: 6, busy: false, lamp: false,
+        { id: 5, game: 'slot', label: 'スロット NEON SEVENS', x: -1200.4, y: -1562.2, z: 4.6, h: 35, dist: 5.3, setting: 6, busy: false, lamp: false,
           data: { total: 2410, big: 11, reg: 9, since: 23, history: [{ t: 'reg', g: 61 }, { t: 'big', g: 12 }] },
           state: { mode: 'big', carried: null, bonusPay: 105, lamp: false } },
-        { id: 1, game: 'slot', label: 'パチスロ 夜祭', x: 154.2, y: -1040.8, z: 29.4, h: 160, dist: 1480, setting: 2, busy: false, lamp: false,
+        { id: 1, game: 'slot', label: 'スロット NEON SEVENS', x: 154.2, y: -1040.8, z: 29.4, h: 160, dist: 1480, setting: 2, busy: false, lamp: false,
           data: { total: 0, big: 0, reg: 0, since: 0, history: [] }, state: { mode: 'normal', carried: null, bonusPay: 0, lamp: false } },
       ],
     }));

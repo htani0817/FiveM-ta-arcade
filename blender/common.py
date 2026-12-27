@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 # 台のモデルを Blender で組み立てて Sollumz で書き出すための共通の道具
-# build_models.py（パチスロ）と build_pachi.py（パチンコ）が使う。Blender の中からだけ読める
+# kit.py と build_slot.py・build_pachi.py・build_pusher.py が使う。Blender の中からだけ読める
 import bpy, bmesh, math, os, importlib
 from mathutils import Vector
 
@@ -49,7 +49,7 @@ def material(tex_dir, shader, tex, emissive=None, name=None):
 
 
 # ---------------------------------------------------------------------------
-# 形を足していく道具。layout はアトラスの中の場所の表（make_*_textures.py が書く layout.json）
+# 形を足していく道具。layout はアトラスの中の場所の表（make_*_textures.py が書く *_uv.json）
 # ---------------------------------------------------------------------------
 class Builder:
     def __init__(self, layout, size=(1024, 1024)):

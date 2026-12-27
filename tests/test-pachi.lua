@@ -1,4 +1,4 @@
--- パチンコ（server/pachi.lua・server/pachi_engine.lua）と、お金の共通処理を FiveM の疑似環境で動かすテスト（fengari / Lua 5.3）
+-- パチンコ（server/pachi.lua・server/pachi_engine.lua）と、お金の共通処理を FiveM の疑似環境で動かすテスト（wasmoon / Lua 5.4）
 -- node lua-run.js test-pachi.lua
 local pass, fail = 0, 0
 local function ok(cond, msg)
@@ -39,7 +39,12 @@ function Wait() if coroutine.isyieldable() then coroutine.yield() end end
 local clientEvents = {}
 function TriggerClientEvent(name, target, ...) clientEvents[#clientEvents + 1] = { name = name, target = target, args = { ... } } end
 local handlers = {}
-function AddEventHandler(name, fn) handlers[name] = fn end
+function AddEventHandler(name, fn)
+  local old = handlers[name]
+  handlers[name] = old and function(...) old(...); fn(...) end or fn
+end
+local serverNet = {}
+function RegisterNetEvent(name, fn) serverNet[name] = fn end
 function GetPlayerName(s) return 'player' .. s end
 function GetCurrentResourceName() return 'ta-arcade' end
 function IsPlayerAceAllowed(s, ace) return (tostring(s) == '1' and ace == 'taArcade.admin') and 1 or 0 end
@@ -133,6 +138,7 @@ src('shared/slot_engine.lua')()
 SlotEngine.warmup = function() end
 src('shared/pachi_board.lua')()
 src('server/main.lua')()
+src('server/watch.lua')()
 src('server/slot.lua')()
 src('server/pachi_physics.lua')()
 src('server/pachi_engine.lua')()

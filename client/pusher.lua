@@ -828,8 +828,15 @@ local function standUp()
         RenderScriptCams(false, true, 400, true, true)
         DestroyCam(s.cam, false)
         local ped = cache.ped
-        FreezeEntityPosition(ped, false)
         ClearPedTasks(ped)
+        local m = AC.machines[s.id]
+        if m and m.obj then
+            -- 椅子の後ろに降ろす
+            local o = C.StandOffset
+            local p = GetOffsetFromEntityInWorldCoords(m.obj, o.x, o.y, o.z)
+            SetEntityCoords(ped, p.x, p.y, p.z, false, false, false, false)
+            SetEntityHeading(ped, m.heading)
+        end
         -- 精算に使った Esc で、続けてポーズ画面が開かないようにする
         CreateThread(function()
             local till = GetGameTimer() + 400
@@ -909,6 +916,7 @@ local function control(s, dt)
         SendNUIMessage({ action = 'pusher:auto', on = s.auto })
     end
     if IsDisabledControlJustPressed(0, 0) then s.wide = not s.wide end
+    if IsDisabledControlJustPressed(0, 244) then SendNUIMessage({ action = 'hud:mute' }) end
     if s.admin and IsDisabledControlJustPressed(0, 47) then
         s.panel = true
         SetNuiFocus(true, true)
@@ -947,13 +955,9 @@ play = function(id)
         id = id, fr = frameOf(m), cx = 0.5, cy = 0.5, auto = false, held = true, wide = false, zoom = 0.001, balls = res.info.balls, cash = res.info.cash,
         nextDrop = 0, ready = GetGameTimer() + 550, admin = res.info.admin ~= nil, panel = false,
     }
-    local ped = cache.ped
-    local o = C.StandOffset
+    local o = C.SitOffset
     local p = GetOffsetFromEntityInWorldCoords(m.obj, o.x, o.y, o.z)
-    SetEntityCoords(ped, p.x, p.y, p.z, false, false, false, false)
-    SetEntityHeading(ped, m.heading)
-    FreezeEntityPosition(ped, true)
-    TaskStandStill(ped, -1)
+    TaskStartScenarioAtPosition(cache.ped, C.SitScenario, p.x, p.y, p.z, m.heading, 0, true, true)
     s.cam = CreateCam('DEFAULT_SCRIPTED_CAMERA', true)
     SetCamNearClip(s.cam, 0.03)
     seated = s
@@ -1028,7 +1032,6 @@ AddEventHandler('onResourceStop', function(res)
     if seated then
         SetNuiFocus(false, false)
         RenderScriptCams(false, false, 0, true, true)
-        FreezeEntityPosition(cache.ped, false)
         ClearPedTasks(cache.ped)
     end
     closeBoard()
