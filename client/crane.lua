@@ -17,7 +17,10 @@ local OUT_MAX, OUT_MS = 3, 6000 -- 取り出し口に見せるカプセルの数
 local M = {
     still = `ta_crane_idle`, bridge = `ta_crane_bridge`, trolley = `ta_crane_trolley`, wire = `ta_crane_wire`,
     hub = `ta_crane_hub`, finger = `ta_crane_finger`, stick = `ta_crane_stick`,
+    -- 台のガラス。カプセルのあとに描かせるために、台から分けてある（blender/build_crane.py の window・guard）
+    window = `ta_crane_window`, guard = `ta_crane_guard`,
 }
+local FIXED = { 'still', 'window', 'guard' } -- 台と一緒に置いておくもの
 -- カプセル: g = アイテム、m = 現金、e = 空（色は 5 色）
 local CAPS = {
     g = { `ta_crane_cap_g1`, `ta_crane_cap_g2`, `ta_crane_cap_g3`, `ta_crane_cap_g4`, `ta_crane_cap_g5` },
@@ -326,7 +329,16 @@ local function follow(v, dt)
     P.move(cl, clamp(g.ix + (g.x - cl.tx) * 14.0, -1.0, 1.0), clamp(g.iy + (g.y - cl.ty) * 14.0, -1.0, 1.0), dt)
 end
 
+-- 遊んでいる本人の画面では、前と横のガラスを消して中をはっきり見せる
+local function openWindow(v)
+    local show = not St.isSeated(v.id)
+    if not v.m.window or v.window == show then return end
+    v.window = show
+    SetEntityVisible(v.m.window, show, false)
+end
+
 local function tick(v, dt, seen)
+    openWindow(v)
     local st = v.st
     if not st then return end
     local now = GetGameTimer()
@@ -395,6 +407,7 @@ St.game('crane', {
         for i = 1, COUNT do St.remove(v.caps[i]) end
         for _, o in ipairs(v.outs) do St.remove(o.obj) end
         if v.m.still then SetEntityVisible(v.m.still, true, false) end
+        if v.m.window then SetEntityVisible(v.m.window, true, false) end
     end,
     state = function(v, p)
         -- 自分が遊んでいる途中に届いた古い知らせで、手元の動きを巻き戻さない
@@ -716,22 +729,26 @@ AC.registerGame('crane', {
             },
         }
     end,
-    -- 遠くから見る台には、動かないアームとカプセルを 1 つにまとめたモデルを置いておく
+    -- 台のガラスと、遠くから見る台のための、動かないアームとカプセルを 1 つにまとめたモデルを置いておく
     onSpawn = function(m)
-        if not lib.requestModel(M.still, 10000) then return end
-        if m.obj then
-            m.still = St.prop(M.still)
-            SetEntityHeading(m.still, m.heading)
-            SetEntityCoordsNoOffset(m.still, m.coords.x, m.coords.y, m.coords.z, false, false, false)
-            local v = St.get(m.id)
-            if v and v.ready then SetEntityVisible(m.still, false, false) end
+        for _, key in ipairs(FIXED) do
+            if not lib.requestModel(M[key], 10000) then return end
+            if m.obj and not m[key] then
+                m[key] = St.prop(M[key])
+                SetEntityHeading(m[key], m.heading)
+                SetEntityCoordsNoOffset(m[key], m.coords.x, m.coords.y, m.coords.z, false, false, false)
+                local v = St.get(m.id)
+                if key == 'still' and v and v.ready then SetEntityVisible(m.still, false, false) end
+            end
+            SetModelAsNoLongerNeeded(M[key])
         end
-        SetModelAsNoLongerNeeded(M.still)
     end,
     onDespawn = function(m)
         St.drop(m.id)
-        St.remove(m.still)
-        m.still = nil
+        for _, key in ipairs(FIXED) do
+            St.remove(m[key])
+            m[key] = nil
+        end
     end,
     forceClose = function() St.forceClose('crane') end,
 })

@@ -72,6 +72,7 @@ end
 -- ---- 出る・初期値 ----
 ok(caps(a) == COUNT and caps(b) == COUNT, ('近くの台だけに 54 個のカプセルが出る（%d・%d）'):format(caps(a), caps(b)))
 ok(a.count('ta_crane_finger') == 3 and a.count('ta_crane_hub') == 1, 'アームが出る')
+ok(a.count('ta_crane_window') == 2 and a.count('ta_crane_guard') == 2, 'どの台にもガラスが付く')
 ok(m.data.price == 100000 and #m.data.prizes == 0, '初期値は料金 10 万円・景品なし')
 ok(m.state.kinds == ('e'):rep(COUNT), '景品が無いときは全部が空のカプセル')
 ok(samePile(a) and samePile(b), '並びが両方の画面でサーバーと同じ')
@@ -105,6 +106,7 @@ ok(r.ok and m.state.kinds == ('g'):rep(COUNT), '変更・削除できる')
 -- ---- 座る・払う ----
 a.pick(id, 1); run(2500)
 ok(m.seat == 1 and a.AC.busy and a.last('crane:open'), '座れて、画面が開く')
+ok(a.count('ta_crane_window') == 1 and a.count('ta_crane_guard') == 2 and b.count('ta_crane_window') == 2, '遊ぶ本人の画面だけ、その台の前と横のガラスが消える')
 ok(not b.last('crane:open'), '見ている人の画面は開かない')
 b.AC.machines[id].busy = true
 ok(not b.AC.games.crane.targetOptions(id)[1].canInteract(), '使用中の台では遊べない')
@@ -267,7 +269,9 @@ ok(x and x.wins[1].held and #tables.ta_arcade_prizes == #x.wins and not bag[1].b
 ok(a.AC.notes[#a.AC.notes]:find('預かりました'), '預かったことを知らせる')
 a.keys.j177 = true; run(1500); a.keys = {}; a.pick(id, 1); run(2500)
 ok(#tables.ta_arcade_prizes == #x.wins and a.AC.notes[#a.AC.notes]:find('預かっている景品が'), 'まだ持てなければ預かったまま')
-full = false; a.keys.j177 = true; run(1500); a.keys = {}; a.pick(id, 1); run(2500)
+full = false; a.keys.j177 = true; run(1500); a.keys = {}
+ok(a.count('ta_crane_window') == 2, '席を立つと、ガラスが戻る')
+a.pick(id, 1); run(2500)
 ok(#tables.ta_arcade_prizes == 0 and bag[1].bread == 5 * #x.wins, '荷物を減らして台の前に立つと受け取れる')
 
 -- ---- 下ろした後に離れる・落ちる ----

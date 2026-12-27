@@ -227,7 +227,8 @@ def add_bounds(drawable, boxes, material_name):
 # ytyp・書き出し・保存
 # ---------------------------------------------------------------------------
 # lod は { drawable の名前: 見える距離（m） }。書かなければ 120
-def make_ytyp(name, drawables, lod=None):
+# last: 「最後に描く」印（Draw Last = 4）を付けるモデルの名前。奥に透ける物を置くガラスに使う
+def make_ytyp(name, drawables, lod=None, last=()):
     bpy.ops.sollumz.createytyp()
     ytyp = bpy.context.scene.ytyps[-1]
     ytyp.name = name
@@ -240,6 +241,8 @@ def make_ytyp(name, drawables, lod=None):
     for a in ytyp.archetypes:
         a.lod_dist = (lod or {}).get(a.name, 120.0)
         a.hd_texture_dist = min(40.0, a.lod_dist)
+        if a.name in last:
+            a.flags.total = "4"
         print("archetype", a.name, a.lod_dist, a.texture_dictionary, a.physics_dictionary)
     return ytyp
 

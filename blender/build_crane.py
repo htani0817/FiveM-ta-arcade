@@ -94,8 +94,6 @@ def sides(b):
         r = (a[0], a[1], a[2], a[3]) if sx > 0 else (a[2], a[1], a[0], a[3])
         b.grid((sx * (HX + 0.0012), y0, z0), (0, y1 - y0, 0), (0, 0, z1 - z0), 4, 2, r, ART, (sx, 0, 0))
         b.sweep([(y0, z0), (y1, z0), (y1, z1), (y0, z1)], [(0, 0), (0, 0.004), (0.002, 0.006), (0.008, 0.006), (0.010, 0.004), (0.010, 0)], lambda p, w: Vector((sx * (HX + w), p[0], p[1])), "chrome")
-        # 横のガラス
-        b.grid((sx * GX, WIN[0] - 0.012, WIN[2] - 0.012), (0, WIN[1] - WIN[0] + 0.024, 0), (0, 0, WIN[3] - WIN[2] + 0.024), 1, 1, "white", GLASS, (sx, 0, 0))
         # 側板の下の通気口
         b.grid((sx * (HX + 0.001), 0.250, 0.095), (0, 0.120, 0), (0, 0, 0.080), 1, 1, "vent", MTL, (sx, 0, 0))
         b.sweep([(0.250, 0.095), (0.370, 0.095), (0.370, 0.175), (0.250, 0.175)], [(0, 0), (0, 0.003), (0.006, 0.003), (0.006, 0)], lambda p, w: Vector((sx * (HX + w), p[0], p[1])), "graphite")
@@ -108,6 +106,11 @@ def feet(b):
     b.grid((-IX, FACE + 0.012, 0.045), (2 * IX, 0, 0), (0, BACK - FACE - 0.02, 0), 1, 1, "dark", MTL, (0, 0, -1))
     b.grid((-IX, FACE + 0.012, 0.045), (2 * IX, 0, 0), (0, 0, 0.060), 6, 1, "steel", MTL, (0, -1, 0))  # けこみ
     b.rail(-IX, IX, FACE + 0.004, 0.105, 0.006, "chrome", 8, 90, 300)
+
+
+def flap_at():
+    """取り出し口の蓋の置き方と高さ"""
+    return Matrix.Translation((0, FACE + 0.004, OUTZ[1] - 0.006)) @ Matrix.Rotation(math.radians(13), 4, "X"), OUTZ[1] - OUTZ[0] - 0.052
 
 
 def front(b):
@@ -135,11 +138,9 @@ def front(b):
         b.poly([[(y, OUTZ[0]), (y, OUTZ[1]), (yb, OUTZ[1]), (yb, OUTZ[0] + 0.085)]], lambda p: Vector((x, p[0], p[1])), lambda p: b.flat_uv("graphite", p), MTL, (sx, 0, 0))
     b.grid((X0, y + 0.001, OUTZ[1] - 0.004), (X1 - X0, 0, 0), (0, 0.030, 0), 2, 1, "graphite", MTL, (0, 0, -1))
     b.cube((X0 + 0.008, y + 0.006, OUTZ[1] - 0.012), (X1 - 0.008, y + 0.014, OUTZ[1] - 0.004), "led", 0, mat=GLOW)
-    m = Matrix.Translation((0, y + 0.004, OUTZ[1] - 0.006)) @ Matrix.Rotation(math.radians(13), 4, "X")
-    h = OUTZ[1] - OUTZ[0] - 0.052
+    m, h = flap_at()
 
-    def flap():
-        b.grid((X0 + 0.005, 0, -h), (X1 - X0 - 0.010, 0, 0), (0, 0, h), 1, 1, "white", GLASS, (0, -1, 0))
+    def flap():  # 透ける板は guard
         b.cube((X0 + 0.005, -0.003, -h - 0.004), (X1 - 0.005, 0.003, -h + 0.012), "chrome", 0.0015)
         b.cube((X0 + 0.005, -0.003, -0.010), (X1 - 0.005, 0.003, 0.002), "chrome", 0.0015)
     b.at(m, flap)
@@ -205,7 +206,6 @@ def glasshouse(b):
         b.grid(o, ex, (0, GY + 0.004 - FACE, 0), 1, 1, "alu", MTL, n)
     for sx in (-1, 1):
         b.grid((sx * x, FACE, 0.930), (0, GY + 0.004 - FACE, 0), (0, 0, 0.738), 1, 1, "alu", MTL, (-sx, 0, 0))
-    b.grid((-x, GY, 0.930), (2 * x, 0, 0), (0, 0, 0.738), 1, 1, "white", GLASS, (0, -1, 0))
     for sx, nm in ((-1, "led_cyan"), (1, "led_pink")):  # 柱を上下に走る光の線
         c = sx * 0.391
         b.cube((c - 0.0045, FACE - 0.007, 0.936), (c + 0.0045, FACE + 0.001, 1.662), nm, 0.0015, mat=GLOW, skip=("y+",), crop=(0.49, 0.0, 0.51, 0.25))  # 細く切り取る（場所いっぱいに貼ると、縮小した絵で隣の色が混ざる）
@@ -243,12 +243,8 @@ def chamber(b):
     for (p, q) in (((a, fy), (tx, c)), ((fx, c), (tx, ty))):
         r = (*uvf(p), *uvf(q))
         b.grid((p[0], p[1], fl), (q[0] - p[0], 0, 0), (0, q[1] - p[1], 0), 6, 4, r, WEAK, (0, 0, 1))
-    # 落とし口の囲い（透明な板。上の縁だけ色つきで光る）
+    # 落とし口の囲いの縁（透明な板は guard。上の縁だけ色つきで光る）
     t = G["wallTop"]
-    b.grid((CX - WL, y0, fl - 0.02), (0, c - y0, 0), (0, 0, t - fl + 0.02), 1, 1, "white", GLASS, (-1, 0, 0))
-    b.grid((CX + WL, y0, fl), (0, c - y0, 0), (0, 0, t - fl), 1, 1, "white", GLASS, (1, 0, 0))
-    b.grid((-xx, CY - WL, fl - 0.02), (xx + CX + WL, 0, 0), (0, 0, t - fl + 0.02), 1, 1, "white", GLASS, (0, -1, 0))
-    b.grid((-xx, CY + WL, fl), (xx + CX + WL, 0, 0), (0, 0, t - fl), 1, 1, "white", GLASS, (0, 1, 0))
     b.cube((CX - WL, y0, t - 0.005), (CX + WL, CY + WL, t), "led_amber", 0.0015, mat=GLOW)
     b.cube((-xx, CY - WL, t - 0.005), (CX - WL, CY + WL, t), "led_amber", 0.0015, mat=GLOW)
     b.cube((CX - WL - 0.001, y0, fl - 0.002), (CX + WL + 0.001, CY + WL + 0.001, fl + 0.006), "chrome", 0.0015)
@@ -276,6 +272,30 @@ def chamber(b):
     for y in (y0 + 0.030, y1 - 0.040):
         b.cube((-0.330, y - 0.016, CEIL - 0.012), (0.330, y + 0.016, CEIL), "alu", 0.003, skip=("z+",))
         b.cube((-0.320, y - 0.010, CEIL - 0.017), (0.320, y + 0.010, CEIL - 0.010), "led", 0.003, mat=GLOW, skip=("z+",))
+
+
+# ---------------------------------------------------------------------------
+# 台のガラス。原点は台と同じ
+# ゲームは透ける物を遠い順に描き、ガラスは描いた所の奥を塗りつぶさせない。台と 1 つのモデルにすると、原点（床）がどのカプセルより遠いので
+# ガラスが先に描かれ、奥のカプセルの殻が全部消える。台から分けて「最後に描く」印を付け、カプセルのあとに描かせる
+# ---------------------------------------------------------------------------
+def window(b):
+    """前と左右のガラス（遊んでいる本人の画面では消す）"""
+    x = 0.372
+    b.grid((-x, GY, 0.930), (2 * x, 0, 0), (0, 0, 0.738), 1, 1, "white", GLASS, (0, -1, 0))
+    for sx in (-1, 1):
+        b.grid((sx * GX, WIN[0] - 0.012, WIN[2] - 0.012), (0, WIN[1] - WIN[0] + 0.024, 0), (0, 0, WIN[3] - WIN[2] + 0.024), 1, 1, "white", GLASS, (sx, 0, 0))
+
+
+def guard(b):
+    """落とし口の囲いの板と、取り出し口の蓋の板"""
+    fl, t, y0, xx, c = G["floor"], G["wallTop"], GY + 0.004, GX + 0.010, CY + WL
+    b.grid((CX - WL, y0, fl - 0.02), (0, c - y0, 0), (0, 0, t - fl + 0.02), 1, 1, "white", GLASS, (-1, 0, 0))
+    b.grid((CX + WL, y0, fl), (0, c - y0, 0), (0, 0, t - fl), 1, 1, "white", GLASS, (1, 0, 0))
+    b.grid((-xx, CY - WL, fl - 0.02), (xx + CX + WL, 0, 0), (0, 0, t - fl + 0.02), 1, 1, "white", GLASS, (0, -1, 0))
+    b.grid((-xx, CY + WL, fl), (xx + CX + WL, 0, 0), (0, 0, t - fl), 1, 1, "white", GLASS, (0, 1, 0))
+    m, h = flap_at()
+    b.at(m, lambda: b.grid((OUTX[0] + 0.005, 0, -h), (OUTX[1] - OUTX[0] - 0.010, 0, 0), (0, 0, h), 1, 1, "white", GLASS, (0, -1, 0)))
 
 
 def machine():
@@ -441,7 +461,8 @@ def capsule(b, col, kind, seg=18, ring=4):
 
 def idle(b):
     """遠くの台に使う、止まったままの中身（積んだカプセルと、奥で待つ爪）。原点は台と同じ"""
-    for i in range(int(G["count"])):
+    # 殻は並べた順に描かれるので、奥の下から足す（手前から描くと、奥の殻が消える）
+    for i in sorted(range(int(G["count"])), key=lambda i: (-PILE[i * 7 + 1], PILE[i * 7 + 2])):
         x, y, z, qx, qy, qz, qw = PILE[i * 7:i * 7 + 7]
         b.at(Matrix.Translation((x, y, z)) @ Quaternion((qw, qx, qy, qz)).to_matrix().to_4x4(), lambda: capsule(b, i % 5 + 1, "gme"[i % 3], 10, 2))
     x, y = G["homeX"], G["homeY"]
@@ -483,15 +504,32 @@ MATS = [reflect("ta_crane_art", "ta_crane_art", reflectivePower=0.35, specularIn
         mk("ta_crane_shell", "glass_env.sps", {"DiffuseSampler": "ta_crane_shell_d", "BumpSampler": "ta_pusher_flat_n", "SpecSampler": "ta_crane_shell_s"}, {"specularFalloffMult": 300.0, "bumpiness": 0.1}),
         mk("ta_crane_fill", "emissive.sps", {"DiffuseSampler": "ta_crane_fill_d"}, {"emissiveMultiplier": 0.6})]
 
+def clear_red(o):
+    """透ける面は頂点カラーの赤を 1 に戻す（雪は不透明な面にしか積もらない。0 のままだと空の明かりを受けず、殻が暗くなる）"""
+    me = o.data
+    clear = [i for i, m in enumerate(me.materials) if m.name.startswith(("ta_crane_glass", "ta_crane_shell"))]
+    for p in me.polygons:
+        if p.material_index in clear:
+            for li in p.loop_indices:
+                me.color_attributes[0].data[li].color_srgb = (1.0, 1.0, 1.0, 1.0)
+
+
 obs = [finish(machine(), "ta_crane_machine", MATS, is_dry, body=True)]
+assert not any(p.material_index == GLASS for p in obs[0].data.polygons), "台にガラスを残さない（奥のカプセルが消える）"
+names = [MATS[p.material_index].name for p in obs[0].data.polygons]
+for i in reversed(range(len(MATS))):
+    if MATS[i].name not in names:
+        obs[0].data.materials.pop(index=i)  # 使わない材質を外す。後ろの番号は Blender が詰める
+assert names == [obs[0].data.materials[p.material_index].name for p in obs[0].data.polygons]
 PARTS = [("bridge", bridge), ("trolley", trolley), ("wire", wire), ("hub", hub), ("finger", finger), ("stick", lambda b: b.at(tilt(), lambda: stick(b)))]
 PARTS += [("cap_%s%d" % (k, c), lambda b, k=k, c=c: capsule(b, c, k)) for k in "gme" for c in range(1, 6)]
-PARTS.append(("idle", idle))
+PARTS += [("window", window), ("guard", guard), ("idle", idle)]
 for nm, fn in PARTS:
     b = B3()
     fn(b)
     soft = nm.startswith("cap")
     obs.append(finish(b, "ta_crane_" + nm, compact(b, MATS), is_dry, ao=False, weld=True))
+    clear_red(obs[-1])
 
 stats = {}
 for o in obs:
@@ -515,7 +553,8 @@ for d, n in zip(draws, names):
     d.name = n
 kit.add_leds(draws[0], (0.0, -0.05, 1.68), (1.0, 0.96, 0.92), 1.0, 2.0, LEDS)
 add_bounds(draws[0], [((-HX, FACE, 0.0), (HX, BACK, TOP)), ((-HX, DY, 0.700), (HX, FACE, DZ1))], "METAL_SOLID_MEDIUM")
-common.make_ytyp("ta_crane", draws, {n: 80.0 if n == "ta_crane_machine" else 60.0 if n == "ta_crane_idle" else 20.0 for n in names})
+common.make_ytyp("ta_crane", draws, {n: 80.0 if n == "ta_crane_machine" else 60.0 if n in ("ta_crane_idle", "ta_crane_window", "ta_crane_guard") else 20.0 for n in names},
+                 last=("ta_crane_window", "ta_crane_guard"))
 common.export(OUT)
 json.dump(stats, open(os.path.join(OUT if ARGS else HERE, "crane_stats.json"), "w", newline="\n"), indent=1)
 common.save_blend(BLEND)
