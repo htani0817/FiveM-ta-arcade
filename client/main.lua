@@ -1,7 +1,7 @@
 -- ta-arcade クライアントの共通部分: 台と椅子を置く、ox_target、管理画面（NUI）、設置モード
 -- ゲームは ArcadeClient.registerGame(名前, 処理) で登録する（client/slot.lua が見本）
 ArcadeClient = {
-    machines = {}, -- [id] = { id, game, coords, heading, busy, lamp, obj, chair }
+    machines = {}, -- [id] = { id, game, coords, heading, busy, lamp, look, obj, chair }
     games = {},
     busy = false,  -- 遊んでいる・設置している間は true
     admin = false,
@@ -22,6 +22,7 @@ end
 --   targetOptions(id)  台の ox_target に足す選択肢
 --   lampLight          ランプの明かり（Config.Slot.LampLight の形。無ければ光らせない）
 --   forceClose()       キャラクターの切り替えのとき。座っていたら画面を閉じて立つ（任意）
+--   onLook(m)          台の姿の値（m.look。サーバーの look）が変わったとき（任意）
 --   onSpawn(m) / onDespawn(m)  台を置いた後・消す前（台のほかに物を出すゲームが使う。任意）
 function AC.registerGame(name, mod) AC.games[name] = mod end
 
@@ -87,6 +88,13 @@ local function spawn(m)
     if mod.onSpawn then mod.onSpawn(m) end
 end
 
+local function setLook(m, look)
+    if m.look == look then return end
+    m.look = look
+    local mod = AC.games[m.game]
+    if m.obj and mod and mod.onLook then mod.onLook(m) end
+end
+
 local function setMachines(list)
     local keep = {}
     for _, row in ipairs(list or {}) do
@@ -102,6 +110,7 @@ local function setMachines(list)
             AC.machines[row.id] = m
         end
         m.game, m.coords, m.heading, m.busy, m.lamp = row.game, coords, row.h, row.busy, row.lamp
+        setLook(m, row.look)
     end
     for id, m in pairs(AC.machines) do
         if not keep[id] then
@@ -115,9 +124,11 @@ RegisterNetEvent('ta-arcade:machines', function(list)
     setMachines(list)
 end)
 
-RegisterNetEvent('ta-arcade:machineState', function(id, busy, lamp)
+RegisterNetEvent('ta-arcade:machineState', function(id, busy, lamp, look)
     local m = AC.machines[id]
-    if m then m.busy, m.lamp = busy, lamp end
+    if not m then return end
+    m.busy, m.lamp = busy, lamp
+    setLook(m, look)
 end)
 
 CreateThread(function()

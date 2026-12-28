@@ -16,10 +16,9 @@
 .cr-list li { display: flex; align-items: center; justify-content: flex-start !important; gap: 10px; min-height: 34px; font-size: 15px; line-height: 20px !important; }
 .cr-list li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .cr-list li > em { font-style: normal; font-size: 13px; color: #a3a8b0; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.cr-list .blank, .cr-list .none { color: #a3a8b0; }
+.cr-list .none { color: #a3a8b0; }
 #craneHud img, #craneData img { width: 26px; height: 26px; object-fit: contain; flex: none; }
-#craneHud i.yen, #craneHud i.cap, #craneData i.yen, #craneData i.cap { width: 26px; height: 26px; flex: none; display: flex; align-items: center; justify-content: center; font-style: normal; font-size: 14px; font-weight: 600; color: #ffb03a; border-radius: 50%; }
-#craneHud i.cap::before, #craneData i.cap::before { content: ''; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid #8a9099; background: linear-gradient(transparent 46%, #8a9099 46% 54%, transparent 54%); }
+#craneHud i.yen, #craneData i.yen { width: 26px; height: 26px; flex: none; display: flex; align-items: center; justify-content: center; font-style: normal; font-size: 14px; font-weight: 600; color: #ffb03a; border-radius: 50%; }
 
 #craneHud i.box, #craneData i.box { width: 26px; height: 26px; flex: none; display: flex; align-items: center; justify-content: center; }
 #craneHud i.box::before, #craneData i.box::before { content: ''; width: 60%; height: 60%; box-sizing: border-box; border-radius: 2px; border: 1.5px solid #ffb03a; background: linear-gradient(#ffb03a, #ffb03a) 0 32% / 100% 1.5px no-repeat; }

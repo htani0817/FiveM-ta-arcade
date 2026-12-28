@@ -39,7 +39,7 @@ local function itemText(name, count)
 end
 
 local function prizeText(p)
-    if not p then return '空のカプセル' end
+    if not p then return '空のカプセル' end -- 4.1.0 までの記録
     if p.kind == 'cash' then return '現金 ' .. comma(p.amount) .. '円' end
     return itemText(p.name, p.count)
 end
@@ -50,76 +50,148 @@ local function int(v, lo, hi)
     return math.tointeger(v)
 end
 
+-- 景品の行を、台ごとの通し番号で探す
+local function rowById(d, id)
+    for _, p in ipairs(d.prizes) do
+        if p.id == id then return p end
+    end
+    return nil
+end
+
+local function newRowId(d)
+    d.nextRow = (d.nextRow or 0) + 1
+    return d.nextRow
+end
+
 -- 管理画面から届いた景品の一覧を確かめる。戻り値: 使う形の一覧（だめなら nil と理由）
-local function checkPrizes(list)
+-- 行の qty は残りのカプセルの数。was は管理画面に出ていた数で、編集している間に取られた分が戻らないよう、増減だけを今の数に足す
+local function checkPrizes(d, list)
     if type(list) ~= 'table' then return nil, '景品の一覧が正しくありません' end
     if #list > MAX_ROWS then return nil, ('景品は %d 種類までです'):format(MAX_ROWS) end
-    local out, total = {}, 0
+    local out, total, used = {}, 0, {}
     for i, r in ipairs(list) do
         if type(r) ~= 'table' then return nil, '景品の一覧が正しくありません' end
-        local qty = int(r.qty, 1, COUNT)
-        if not qty then return nil, ('%d 番目: カプセルの数は 1〜%d にしてください'):format(i, COUNT) end
+        local qty = int(r.qty, 0, COUNT)
+        if not qty then return nil, ('%d 番目: カプセルの数は 0〜%d にしてください'):format(i, COUNT) end
+        local id = int(r.id, 1, 2147483647)
+        local old = id and not used[id] and rowById(d, id) or nil
+        if old then
+            used[id] = true
+            qty = math.max(0, old.qty + qty - (int(r.was, 0, COUNT) or old.qty))
+        end
         total = total + qty
+        local row = { id = old and id or nil, kind = r.kind, qty = qty }
         if r.kind == 'cash' then
-            local amount = int(r.amount, 1, MAX_CASH)
-            if not amount then return nil, ('%d 番目: 金額は 1〜%s円 にしてください'):format(i, comma(MAX_CASH)) end
-            out[i] = { kind = 'cash', amount = amount, qty = qty }
+            row.amount = int(r.amount, 1, MAX_CASH)
+            if not row.amount then return nil, ('%d 番目: 金額は 1〜%s円 にしてください'):format(i, comma(MAX_CASH)) end
         elseif r.kind == 'item' then
             local def = itemDef(r.name)
             if not def then
                 return nil, oxReady() and ('%d 番目: アイテム「%s」はありません'):format(i, tostring(r.name))
                     or 'ox_inventory が動いていないので、アイテムを登録できません'
             end
-            local count = int(r.count, 1, MAX_ITEMS)
-            if not count then return nil, ('%d 番目: 個数は 1〜%s にしてください'):format(i, comma(MAX_ITEMS)) end
-            out[i] = { kind = 'item', name = def.name, count = count, qty = qty }
+            row.name, row.count = def.name, int(r.count, 1, MAX_ITEMS)
+            if not row.count then return nil, ('%d 番目: 個数は 1〜%s にしてください'):format(i, comma(MAX_ITEMS)) end
         else
             return nil, ('%d 番目: 景品の種類が正しくありません'):format(i)
         end
+        out[i] = row
     end
     if total > COUNT then return nil, ('カプセルの数の合計は %d 個までです（いま %d 個）'):format(COUNT, total) end
+    for _, row in ipairs(out) do row.id = row.id or newRowId(d) end
     return out
 end
 
--- どのカプセルに何が入っているか。残りは空。同じ景品が固まらないよう、番号を飛び飛びに使う
--- 取れたカプセルは同じ番号のまま上から補充されるので、中身の割合は変わらない
-local function buildMap(m)
-    local st = m.state
-    local map, kinds = {}, {}
-    for i = 1, COUNT do kinds[i] = 'e' end
-    local at = 0
+-- 台に残っている景品の一覧（遊ぶ人に見せる形）。取り切られた景品は出さない
+local function stock(m)
+    local list, count = {}, 0
     for _, p in ipairs(m.data.prizes) do
-        for _ = 1, p.qty do
-            if at < COUNT then
-                local i = (at * 23) % COUNT + 1
-                at = at + 1
-                map[i] = p
-                kinds[i] = p.kind == 'cash' and 'm' or 'g'
-            end
-        end
+        count = count + p.qty
+        if p.qty > 0 then list[#list + 1] = { k = p.kind, t = prizeText(p), name = p.name, qty = p.qty } end
     end
-    st.map, st.kinds = map, table.concat(kinds)
+    return { list = list, count = count, max = COUNT }
 end
 
--- 台に入っている景品の一覧（遊ぶ人に見せる形）
-local function stock(m)
-    local list, used = {}, 0
-    for _, p in ipairs(m.data.prizes) do
-        used = used + p.qty
-        list[#list + 1] = { k = p.kind, t = prizeText(p), name = p.name, qty = p.qty }
+---------------------------------------------------------------------------
+-- 箱の中のカプセル
+---------------------------------------------------------------------------
+
+-- できあいの並びから n 個だけを使った並び。0 個なら空の箱
+local function newPiles(n)
+    local ints = {}
+    for i, v in ipairs(P.stack(CranePiles[math.random(1, #CranePiles)], n)) do ints[i] = math.floor(v * 10000 + 0.5) end
+    return ints
+end
+
+local function shuffle(t)
+    for i = #t, 2, -1 do
+        local j = math.random(1, i)
+        t[i], t[j] = t[j], t[i]
     end
-    return { list = list, empty = math.max(0, COUNT - used), count = COUNT }
+    return t
+end
+
+-- 箱の中のカプセルを、景品の残りの数に合わせる。アームが止まっているときだけ呼ぶ
+--   d.piles = カプセルの並び（箱に無い番号は 0）、d.slots = 番号ごとの景品の行（箱に無い番号は 0）
+-- 数が同じなら並びは動かさず、中身だけを入れ替える。数が変わったら（管理者が足した・減らした）積み直す
+-- 戻り値: 並びが変わったか
+local function fill(m, again)
+    local d, st = m.data, m.state
+    local want, need = 0, {}
+    for _, p in ipairs(d.prizes) do
+        want = want + p.qty
+        need[p.id] = p.qty
+    end
+
+    -- 今の並びと景品の行が食い違っていないか
+    local flat = P.load(d.piles)
+    local ok, have = flat ~= nil and type(d.slots) == 'table' and #d.slots == COUNT, 0
+    if ok then
+        for i = 1, COUNT do
+            if (d.slots[i] == 0) ~= P.gone(flat, i) then ok = false end
+            if d.slots[i] ~= 0 then have = have + 1 end
+        end
+    end
+
+    local stacked = again or not ok or have ~= want
+    if stacked then
+        d.piles, d.slots = newPiles(want), {}
+        flat = P.load(d.piles)
+    end
+    -- 行の数より多く使っている番号・行の無い番号を空けて、足りない行へ回す
+    local free = {}
+    for i = 1, COUNT do
+        local id = d.slots[i] or 0
+        if P.gone(flat, i) then
+            d.slots[i] = 0
+        elseif (need[id] or 0) > 0 then
+            need[id] = need[id] - 1
+        else
+            free[#free + 1] = i
+        end
+    end
+    shuffle(free) -- 同じ景品が固まらないように
+    local at = 0
+    for _, p in ipairs(d.prizes) do
+        for _ = 1, need[p.id] do
+            at = at + 1
+            d.slots[free[at]] = p.id
+        end
+    end
+
+    local map, kinds = {}, {}
+    for i = 1, COUNT do
+        local p = d.slots[i] ~= 0 and rowById(d, d.slots[i]) or nil
+        map[i] = p
+        kinds[i] = not p and '-' or p.kind == 'cash' and 'm' or 'g'
+    end
+    st.map, st.kinds, st.count = map, table.concat(kinds), want
+    return stacked
 end
 
 ---------------------------------------------------------------------------
 -- 台の情報
 ---------------------------------------------------------------------------
-
-local function randomPiles()
-    local ints = {}
-    for i, v in ipairs(CranePiles[math.random(1, #CranePiles)]) do ints[i] = math.floor(v * 10000 + 0.5) end
-    return ints
-end
 
 local function publicData(m)
     local d = m.data
@@ -132,7 +204,7 @@ end
 
 -- 今のプレイを同じ計算で再生するのに要るもの
 local function playInfo(job)
-    return { aim = job.aim, seed = job.seed, grip = job.grip, at = A.now() - job.started }
+    return { aim = job.aim, grip = job.grip, at = A.now() - job.started }
 end
 
 -- 近くで見ている人が、台を今の姿にするのに要るもの
@@ -265,16 +337,18 @@ local function finish(m, left, dropped)
 
     local results, yen = {}, 0
     if job.failed then
+        -- 取れた扱いにはせず、カプセルも減らさない
         yen = A.pay(job.citizenid, job.price, 'ta-arcade クレーンゲーム 返金')
-        d.piles = randomPiles()
     else
-        local piles = P.save(job.st)
-        d.piles = P.load(piles) and piles or randomPiles()
+        d.piles = P.save(job.st) -- 壊れていたら、下の fill が積み直す
         d.total = d.total + 1
         d.since = d.since + 1
         local won = false
         for _, i in ipairs(job.wins) do
             local p = job.map[i]
+            local row = rowById(d, d.slots[i])
+            if row then row.qty = math.max(0, row.qty - 1) end
+            d.slots[i] = 0
             won = won or p ~= nil
             d.won = d.won + 1
             table.insert(d.history, 1, { t = prizeText(p), k = p and p.kind or 'empty', g = d.since })
@@ -284,6 +358,7 @@ local function finish(m, left, dropped)
         end
         if won then lampOn(m) end
     end
+    fill(m, job.failed) -- 遊んでいる間に管理者が景品を変えていたら、ここで箱に入る
     A.saveMachine(m) -- 渡している間に止まっても二重にならないよう、渡すより先に書く
     A.broadcastState(m)
     A.tell(m, 'ta-arcade:crane:result', { piles = d.piles, kinds = st.kinds, price = d.price })
@@ -305,18 +380,13 @@ end
 local function begin(m, s, aim)
     local st = m.state
     local ints = P.aimSave(aim)
-    local flat = P.load(m.data.piles)
-    if not flat then
-        m.data.piles = randomPiles()
-        flat = P.load(m.data.piles)
-    end
     local job = {
         src = s.src, citizenid = s.citizenid, price = s.paid or 0,
-        aim = ints, seed = math.random(1, 2147483646), grip = m.setting,
+        aim = ints, grip = m.setting,
         map = st.map, kinds = st.kinds, -- 途中で景品が変わっても、払ったときの中身で渡す
-        st = P.new(flat), steps = 0, wins = {}, done = false, started = A.now(),
+        st = P.new(P.load(m.data.piles)), steps = 0, wins = {}, done = false, started = A.now(),
     }
-    P.start(job.st, P.aimLoad(ints), job.grip, job.seed)
+    P.start(job.st, P.aimLoad(ints), job.grip)
     st.job, st.phase = job, 'play'
     A.tell(m, 'ta-arcade:crane:drop', playInfo(job))
     CreateThread(function()
@@ -351,6 +421,7 @@ function A.craneLeave(src, dropped)
         end
         st.phase = 'idle'
         m.seat = nil
+        if was ~= 'idle' then fill(m) end
         A.markDirty(m)
         A.broadcastState(m)
         if was ~= 'idle' then A.tell(m, 'ta-arcade:watchState', watchState(m)) end
@@ -375,25 +446,39 @@ A.registerGame('crane', {
     emptyData = function()
         return { total = 0, won = 0, since = 0, history = {}, price = C.DefaultPrice, prizes = {} }
     end,
-    -- 「データを消す」で消すのは数字だけ。料金・景品・カプセルの並びは残す
+    -- 「データを消す」で消すのは数字だけ。料金・景品・箱の中のカプセルは残す
     resetData = function(m)
         local d = m.data
-        return { total = 0, won = 0, since = 0, history = {}, price = d.price, prizes = d.prizes, piles = d.piles }
+        return { total = 0, won = 0, since = 0, history = {}, price = d.price, prizes = d.prizes, nextRow = d.nextRow, piles = d.piles, slots = d.slots }
     end,
     init = function(m)
         local d = m.data
         d.total, d.won, d.since = d.total or 0, d.won or 0, d.since or 0
         if type(d.history) ~= 'table' then d.history = {} end
-        if type(d.prizes) ~= 'table' then d.prizes = {} end
-        d.price = int(d.price, 0, MAX_PRICE) or C.DefaultPrice
-        if not P.load(d.piles) then
-            d.piles = randomPiles()
-            A.markDirty(m)
+        for i = #d.history, 1, -1 do -- 4.1.0 までにあった「空のカプセル」の記録は出さない
+            if d.history[i].k == 'empty' then table.remove(d.history, i) end
         end
+        -- 景品の行。数の合計は箱に入る数までに収める（4.1.0 までの行には番号が無いので、ここで付ける）
+        local rows, room, used = {}, COUNT, {}
+        d.nextRow = int(d.nextRow, 0, 2147483647) or 0
+        for _, p in ipairs(type(d.prizes) == 'table' and d.prizes or {}) do
+            if type(p) == 'table' and (p.kind == 'cash' and tonumber(p.amount) or p.kind == 'item' and p.name and tonumber(p.count)) then
+                p.qty = math.min(room, int(p.qty, 0, COUNT) or 0)
+                room = room - p.qty
+                p.id = int(p.id, 1, 2147483647)
+                if p.id and not used[p.id] then d.nextRow = math.max(d.nextRow, p.id) else p.id = nil end
+                if p.id then used[p.id] = true end
+                rows[#rows + 1] = p
+            end
+        end
+        for _, p in ipairs(rows) do p.id = p.id or newRowId(d) end
+        d.prizes = rows
+        d.price = int(d.price, 0, MAX_PRICE) or C.DefaultPrice
         m.state = { phase = 'idle', pos = { x = P.Geo.homeX, y = P.Geo.homeY } } -- phase: idle / paying / move / play
-        buildMap(m)
+        if fill(m) then A.markDirty(m) end
     end,
     lamp = function(m) return m.state.lamp ~= nil end,
+    look = function(m) return m.state.count end, -- 遠くから見える箱の中身（残りのカプセルの数）
     watch = { range = C.WatchDistance + 6.0, state = watchState },
     publicData = publicData,
     adminState = function(m)
@@ -401,7 +486,7 @@ A.registerGame('crane', {
         for i, p in ipairs(m.data.prizes) do
             local def = p.kind == 'item' and itemDef(p.name) or nil
             prizes[i] = {
-                kind = p.kind, name = p.name, count = p.count, amount = p.amount, qty = p.qty,
+                id = p.id, kind = p.kind, name = p.name, count = p.count, amount = p.amount, qty = p.qty,
                 label = def and def.label or p.name, missing = p.kind == 'item' and def == nil or nil,
             }
         end
@@ -445,6 +530,7 @@ lib.callback.register('ta-arcade:crane:start', function(src, id, price)
     if not m then return { ok = false, reason = '台の前にいません' } end
     local st = m.state
     if st.phase ~= 'idle' then return { ok = false, reason = 'アームが動いています' } end
+    if st.count == 0 then return { ok = false, reason = 'カプセルが入っていません', info = seatInfo(m, s) } end
     local yen = m.data.price
     if tonumber(price) ~= yen then
         return { ok = false, reason = ('料金が %s円 に変わりました'):format(comma(yen)), info = seatInfo(m, s) }
@@ -462,6 +548,7 @@ lib.callback.register('ta-arcade:crane:start', function(src, id, price)
         end
         if not ok or not done then
             st.phase = 'idle'
+            if fill(m) then tellAll(m, 'ta-arcade:watchState', watchState(m)) end
             return { ok = false, reason = ('現金が足りません（%s円いります）'):format(comma(yen)) }
         end
     end
@@ -572,13 +659,18 @@ lib.callback.register('ta-arcade:crane:adminPrizes', function(src, id, p)
     if type(p) ~= 'table' then return { ok = false, reason = '内容が正しくありません' } end
     local price = int(p.price, 0, MAX_PRICE)
     if not price then return { ok = false, reason = ('料金は 0〜%s円 にしてください'):format(comma(MAX_PRICE)) } end
-    local prizes, why = checkPrizes(p.prizes)
+    local prizes, why = checkPrizes(m.data, p.prizes)
     if not prizes then return { ok = false, reason = why } end
     m.data.price, m.data.prizes = price, prizes
-    buildMap(m)
+    -- アームが動いている間は、箱の中を変えるのは終わってから（finish と craneLeave が fill を呼ぶ）
+    local stacked = m.state.phase == 'idle' and fill(m)
     A.saveMachine(m)
-    -- アームが動いている間は、見た目の入れ替えを終わってからにする（プレイの終わりの便りに新しい中身が入る）
-    if not m.state.job then tellAll(m, 'ta-arcade:crane:stock', m.state.kinds, price) end
+    A.broadcastState(m)
+    if stacked then
+        tellAll(m, 'ta-arcade:watchState', watchState(m))
+    elseif not m.state.job then
+        tellAll(m, 'ta-arcade:crane:stock', m.state.kinds, price)
+    end
     local s = m.seat and sessions[m.seat]
     if s then TriggerClientEvent('ta-arcade:crane:info', s.src, m.id, seatInfo(m, s)) end
     return { ok = true, row = A.adminRow(m) }
@@ -586,7 +678,7 @@ end)
 
 local function restack(m)
     if m.state.phase ~= 'idle' then return false end
-    m.data.piles = randomPiles()
+    fill(m, true)
     A.saveMachine(m)
     tellAll(m, 'ta-arcade:watchState', watchState(m))
     return true

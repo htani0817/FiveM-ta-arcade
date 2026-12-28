@@ -145,9 +145,9 @@ function check(name, got, want) {
   check('変更: 打っている欄を作り直さない', await evalJs(`document.contains(window.__in)`), true);
   await type('[data-f=qty][data-i="4"]', '1');
   await click('[data-act=qty][data-i="4"][data-v="1"]');
-  await click('[data-act=qty][data-i="0"][data-v="-1"]');
-  await click('[data-act=qty][data-i="0"][data-v="-1"]');
-  check('変更: ＋と−。1 より下がらない', (await rows()).map((r) => r.split('|')[2]), ['1', '6', '8', '3', '2']);
+  for (let i = 0; i < 3; i++) await click('[data-act=qty][data-i="0"][data-v="-1"]');
+  check('変更: ＋と−。0 より下がらない', (await rows()).map((r) => r.split('|')[2]), ['0', '6', '8', '3', '2']);
+  check('変更: 箱に入る数が出る', (await text('[data-part=foot]')).includes('箱に入るカプセル 19 / 54 個'), true);
 
   await click('[data-act=pickItem][data-i="2"]');
   await sleep(60);
@@ -162,7 +162,7 @@ function check(name, got, want) {
   check('料金: 0 円（無料）にできる', await canSave(), true);
   const before = await rows();
   await click('.a-list [data-act=select][data-id="22"]');
-  check('別の台: 景品なしと出る', [(await rows()).length, (await text('.a-prizes')).includes('景品は入っていません')], [0, true]);
+  check('別の台: 景品なしと出る', [(await rows()).length, (await text('.a-prizes')).includes('箱は空です')], [0, true]);
   await click('.a-list [data-act=select][data-id="21"]');
   check('別の台: 戻っても書きかけが残る', await rows(), before);
   await click('[data-act=refresh]');
@@ -177,6 +177,7 @@ function check(name, got, want) {
 
   await click('[data-act=savePrizes]');
   await sleep(100);
+  check('保存: 台の情報の残りの数も変わる', (await text('.a-list .a-row.sel')).includes('残り 13 個'), true);
   check('保存: 保存済みになる', [await canSave(), await rows(), await evalJs(`document.querySelector('#admin [data-f=price]').value`)], [false, before, '0']);
 
   await click('.a-list [data-act=select][data-id="22"]');
@@ -192,7 +193,7 @@ function check(name, got, want) {
 
   await click('.a-list [data-act=select][data-id="21"]');
   await click('[data-act=clearPrizes]');
-  check('すべて外す: 空のまま保存できる', [(await rows()).length, await canSave(), (await text('[data-part=foot]')).includes('すべてが空のカプセル')], [0, true, true]);
+  check('すべて外す: 空のまま保存できる', [(await rows()).length, await canSave(), (await text('[data-part=foot]')).includes('箱は空になります')], [0, true, true]);
   if (outDir) {
     fs.mkdirSync(outDir, { recursive: true });
     await click('[data-act=undoPrizes]');

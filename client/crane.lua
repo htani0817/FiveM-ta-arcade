@@ -1,5 +1,5 @@
 -- ta-arcade のクレーンゲーム「NEON CLAW」: 台の中のアームとカプセルをゲームの世界で動かし、そのまま遊ぶ
--- 動きの計算はサーバーと同じもの（shared/crane_physics.lua）。どこで下ろしたかと乱数の種だけを受け取り、同じ計算で追いかける
+-- 動きの計算はサーバーと同じもの（shared/crane_physics.lua）。どこで下ろしたかとアームの強さだけを受け取り、同じ計算で追いかける
 -- 取れたかどうかと中身はサーバーが決める。周りの人の画面でも、同じアームとカプセルが同じように動く
 local AC = ArcadeClient
 local St = AC.stage
@@ -21,11 +21,12 @@ local M = {
     window = `ta_crane_window`, guard = `ta_crane_guard`,
 }
 local FIXED = { 'still', 'window', 'guard' } -- 台と一緒に置いておくもの
--- カプセル: g = アイテム、m = 現金、e = 空（色は 5 色）
+-- 遠くから見る台の、動かないカプセルの山（7・20・34・50 個）。残りの数にいちばん近いものを出す
+local HEAPS = { `ta_crane_heap_1`, `ta_crane_heap_2`, `ta_crane_heap_3`, `ta_crane_heap_4` }
+-- カプセル: g = アイテム、m = 現金（色は 5 色）。中身の並び（kinds）の「-」は、箱に無いカプセル
 local CAPS = {
     g = { `ta_crane_cap_g1`, `ta_crane_cap_g2`, `ta_crane_cap_g3`, `ta_crane_cap_g4`, `ta_crane_cap_g5` },
     m = { `ta_crane_cap_m1`, `ta_crane_cap_m2`, `ta_crane_cap_m3`, `ta_crane_cap_m4`, `ta_crane_cap_m5` },
-    e = { `ta_crane_cap_e1`, `ta_crane_cap_e2`, `ta_crane_cap_e3`, `ta_crane_cap_e4`, `ta_crane_cap_e5` },
 }
 
 -- 部品の位置（blender/crane_stats.json の layout と同じ。tests/check.js が照らし合わせる）
@@ -62,8 +63,38 @@ end
 -- カプセル
 ---------------------------------------------------------------------------
 
+-- 箱に無い番号は nil
 local function capModel(kinds, i)
-    return (CAPS[kinds:sub(i, i)] or CAPS.e)[(i - 1) % 5 + 1]
+    local set = CAPS[kinds:sub(i, i)]
+    return set and set[(i - 1) % 5 + 1]
+end
+
+-- 遠くから見る台の山を、残りの数（m.look）に合わせる。近くで 1 個ずつ動かしている間は隠しておく
+local function setHeap(m)
+    local n = m.look or 0
+    local want = n > 40 and 4 or n > 27 and 3 or n > 13 and 2 or n > 0 and 1 or nil
+    if m.heapNo == want then return end
+    m.heapNo = want
+    CreateThread(function()
+        if want and not lib.requestModel(HEAPS[want], 10000) then return end
+        if m.obj and m.heapNo == want then
+            St.remove(m.heap)
+            m.heap = want and St.prop(HEAPS[want]) or nil
+            if m.heap then
+                SetEntityHeading(m.heap, m.heading)
+                SetEntityCoordsNoOffset(m.heap, m.coords.x, m.coords.y, m.coords.z, false, false, false)
+                local v = St.get(m.id)
+                if v and v.ready then SetEntityVisible(m.heap, false, false) end
+            end
+        end
+        if want then SetModelAsNoLongerNeeded(HEAPS[want]) end
+    end)
+end
+
+-- 遠くから見る台の模型（動かないアームとカプセルの山）を出す・隠す
+local function showStill(m, on)
+    if m.still then SetEntityVisible(m.still, on, false) end
+    if m.heap then SetEntityVisible(m.heap, on, false) end
 end
 
 -- 四元数の向きにする。ゲームの回転は Z → X → Y の順（order 2）
@@ -75,8 +106,11 @@ end
 
 local function placeCap(v, i, ahead)
     local st, obj = v.st, v.caps[i]
-    if not obj then return end
     local out = st.out[i]
+    if not obj then
+        v.hid[i] = out
+        return
+    end
     if out ~= v.hid[i] then
         v.hid[i] = out
         SetEntityVisible(obj, v.ready == true and not out, false)
@@ -89,12 +123,15 @@ end
 local function reveal(v)
     if v.ready then return end
     v.ready = true
-    for i = 1, COUNT do SetEntityVisible(v.caps[i], not v.st.out[i], false) end
+    for i = 1, COUNT do
+        if v.caps[i] then SetEntityVisible(v.caps[i], not v.st.out[i], false) end
+    end
     for _, obj in ipairs(v.parts) do SetEntityVisible(obj, true, false) end
-    if v.m.still then SetEntityVisible(v.m.still, false, false) end
+    showStill(v.m, false)
 end
 
--- カプセルを、いまの中身（v.kinds）の模型にそろえる。最初は 54 個を少しずつ作り、全部そろってから待機中の模型と入れ替える
+-- カプセルを、いまの中身（v.kinds）の模型にそろえる。無い番号の物は消す
+-- 最初は少しずつ作り、全部そろってから待機中の模型と入れ替える（0 個ならすぐ入れ替わる）
 local function stockUp(v)
     if v.stocking then return end
     v.stocking = true
@@ -105,7 +142,7 @@ local function stockUp(v)
             local loaded, made = {}, 0
             for i = 1, COUNT do
                 local model = capModel(kinds, i)
-                if v.model[i] ~= model and loaded[model] == nil then
+                if model and v.model[i] ~= model and loaded[model] == nil then
                     -- 読み込めないと ox_lib は error を投げるので、ここで受ける
                     local ok, got = pcall(lib.requestModel, model, 10000)
                     loaded[model] = ok and got and true or false
@@ -114,7 +151,10 @@ local function stockUp(v)
             for i = 1, COUNT do
                 if v.gone then break end
                 local model = capModel(kinds, i)
-                if v.model[i] ~= model and loaded[model] then
+                if not model then
+                    St.remove(v.caps[i])
+                    v.caps[i], v.model[i] = nil, nil
+                elseif v.model[i] ~= model and loaded[model] then
                     local old = v.caps[i]
                     v.caps[i], v.model[i], v.hid[i] = St.prop(model), model, nil
                     if not v.ready then SetEntityVisible(v.caps[i], false, false) end
@@ -131,7 +171,7 @@ local function stockUp(v)
         v.stocking = nil
         if v.gone then return end
         for i = 1, COUNT do
-            if not v.caps[i] then return end -- 読み込めなかった。待機中の模型を出したままにする
+            if capModel(v.kinds, i) and not v.caps[i] then return end -- 読み込めなかった。待機中の模型を出したままにする
         end
         reveal(v)
     end)
@@ -200,17 +240,20 @@ end
 -- 1 プレイの再生
 ---------------------------------------------------------------------------
 
+local EMPTY = {}
+for i = 1, COUNT * 7 do EMPTY[i] = 0.0 end
+
 local function lay(v)
-    v.st = P.new(P.load(v.piles) or CranePiles[1])
+    v.st = P.new(P.load(v.piles) or EMPTY)
     v.debt, v.stale = 0.0, true
 end
 
--- play = { aim, seed, grip, at }。at = 始まってからたった時間（ミリ秒）
+-- play = { aim, grip, at }。at = 始まってからたった時間（ミリ秒）
 local function replay(v, play)
     local aim = play and P.aimLoad(play.aim)
     if not aim then return end
     lay(v)
-    P.start(v.st, aim, play.grip, play.seed)
+    P.start(v.st, aim, play.grip)
     v.phase, v.aim, v.blind = 'play', play.aim, nil
     v.debt = max(0, tonumber(play.at) or 0) / 1000.0
 end
@@ -406,10 +449,15 @@ St.game('crane', {
         for _, obj in ipairs(v.parts) do St.remove(obj) end
         for i = 1, COUNT do St.remove(v.caps[i]) end
         for _, o in ipairs(v.outs) do St.remove(o.obj) end
-        if v.m.still then SetEntityVisible(v.m.still, true, false) end
+        showStill(v.m, true)
         if v.m.window then SetEntityVisible(v.m.window, true, false) end
     end,
     state = function(v, p)
+        -- 前のプレイの動きをまだ見せている間に、次の並びが届いた（管理者が景品を変えた）。見せ終わってから入れ替える
+        if v.over and p.phase == 'idle' and not p.force then
+            v.over.piles, v.over.kinds, v.over.price = p.piles, p.kinds, p.price
+            return
+        end
         -- 自分が遊んでいる途中に届いた古い知らせで、手元の動きを巻き戻さない
         if St.isSeated(v.id) and v.piles and v.phase ~= 'idle' and not p.force then return end
         v.piles, v.price, v.over, v.aim, v.blind = p.piles, p.price, nil, nil, nil
@@ -456,6 +504,10 @@ end)
 RegisterNetEvent('ta-arcade:crane:stock', function(id, kinds, price)
     local v = St.get(id)
     if not v or not v.piles then return end
+    if v.over then
+        v.over.kinds, v.over.price = kinds, price
+        return
+    end
     v.price = price
     setKinds(v, kinds)
 end)
@@ -520,14 +572,14 @@ local function resync(s)
     AC.notify('サーバーから返事がありません', 'error')
 end
 
--- 今の位置で下ろす。返事を待たずに動かし始め、アームの強さと乱数の種は返事が来たら入れる
+-- 今の位置で下ろす。返事を待たずに動かし始め、アームの強さは返事が来たら入れる
 dropNow = function(v)
     local s = mine(v.id)
     if not s or v.phase ~= 'move' then return end
     local cl = v.st.claw
     local aim = P.aim({ x = cl.tx, y = cl.ty, sx = cl.x - cl.tx, sy = cl.y - cl.ty, vx = cl.vx, vy = cl.vy })
     local ints = P.aimSave(aim)
-    replay(v, { aim = ints, seed = 1, grip = 1, at = 0 })
+    replay(v, { aim = ints, grip = 1, at = 0 })
     v.blind = true
     if v.motor then
         v.motor = false
@@ -546,7 +598,6 @@ dropNow = function(v)
         for i = 1, 6 do same = same and res.play.aim[i] == ints[i] end
         if same then
             v.st.play.grip = P.Grip[res.play.grip]
-            v.st.seed = res.play.seed
             v.blind = nil
         else
             replay(v, res.play) -- サーバーが位置を直していた
@@ -610,7 +661,12 @@ end)
 
 RegisterNetEvent('ta-arcade:crane:info', function(id, info)
     local s = mine(id)
-    if s then St.seat(s, info) end
+    if not s then return end
+    if s.v.over then
+        s.v.over.info = info -- 動きを見せ終わったところで反映する
+    else
+        St.seat(s, info)
+    end
 end)
 
 RegisterNetEvent('ta-arcade:crane:pending', function(got, left)
@@ -729,8 +785,9 @@ AC.registerGame('crane', {
             },
         }
     end,
-    -- 台のガラスと、遠くから見る台のための、動かないアームとカプセルを 1 つにまとめたモデルを置いておく
+    -- 台のガラスと、遠くから見る台のための、動かないアームとカプセルの山を置いておく
     onSpawn = function(m)
+        setHeap(m)
         for _, key in ipairs(FIXED) do
             if not lib.requestModel(M[key], 10000) then return end
             if m.obj and not m[key] then
@@ -743,8 +800,11 @@ AC.registerGame('crane', {
             SetModelAsNoLongerNeeded(M[key])
         end
     end,
+    onLook = setHeap,
     onDespawn = function(m)
         St.drop(m.id)
+        St.remove(m.heap)
+        m.heap, m.heapNo = nil, nil
         for _, key in ipairs(FIXED) do
             St.remove(m[key])
             m[key] = nil
