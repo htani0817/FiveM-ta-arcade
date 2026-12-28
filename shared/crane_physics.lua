@@ -1,5 +1,5 @@
 -- ta-arcade のクレーンゲーム: 台の寸法と、カプセル・爪・ワイヤーの物理計算（サーバーとクライアントで同じものを使う）
--- 結果を決めるのはサーバーの計算。クライアントは「どこで下ろしたか」と乱数の種を受け取り、同じ計算で追いかける
+-- 結果を決めるのはサーバーの計算。クライアントは「どこで下ろしたか」と握る強さを受け取り、同じ計算で追いかける
 -- 同じ入力から必ず同じ結果にするため、sin・cos・累乗・pairs・math.random は使わない（足し算・掛け算・割り算・平方根だけ）
 -- 座標は台から見た位置（メートル）。x = 右、y = 奥、z = 上。正面は -y
 local P = {}
@@ -12,11 +12,12 @@ local DT = 1.0 / P.HZ
 
 -- 台の寸法。blender/build_crane.py がこの節を読んで模型を作る（変えたら模型も、shared/crane_piles.lua も作り直す）
 P.Geo = {
-    count = 54,         -- カプセルの数
+    count = 54,         -- 箱に入るカプセルの数（いくつ入っているかは台ごとに違う）
     r = 0.058,          -- カプセルの半径
     x0 = -0.375, x1 = 0.375,     -- ガラスの内側
     y0 = -0.340, y1 = 0.360,
     floor = 0.920,      -- カプセルが載る床
+    slopeW = 0.090, slopeH = 0.020,   -- 床のガラス際の傾斜（幅と、ガラスに付く所の高さ）。隅の物が、爪の届く所まで転がる
     chuteX = -0.150,    -- 落とし口の右の仕切り（左と手前はガラス）
     chuteY = -0.115,    -- 落とし口の奥の仕切り
     wall = 0.006,       -- 仕切りの厚みの半分
@@ -56,7 +57,7 @@ P.Speed = { move = 0.26, accel = 1.6, down = 0.34, up = 0.27, carry = 0.24, carr
 local SP = P.Speed
 
 -- 設定 1〜6 の握る強さ（1 本の爪を閉じる力。N・m）
-P.Grip = { 0.013, 0.016, 0.020, 0.025, 0.033, 0.050 }
+P.Grip = { 0.0195, 0.0205, 0.0215, 0.0230, 0.0270, 0.0500 }
 P.GripClose = 0.120  -- つかむ瞬間の力（どの設定でも同じ）
 P.GripLift = 1.5     -- 持ち上げている間は、上の強さの何倍で握るか（上がりきると、上の強さまで弱まる）
 
@@ -72,22 +73,25 @@ local function sincos(a)
     return s, c
 end
 
--- 乱数（整数だけの計算。種は 1〜2147483646）
-local function rnd(st)
-    st.seed = (st.seed * 16807) % 2147483647
-    return st.seed / 2147483647.0
-end
-
 ---------------------------------------------------------------------------
 -- 状態
 ---------------------------------------------------------------------------
 
--- flat = { x, y, z, qx, qy, qz, qw, ... } をカプセルの数だけ
+-- 並びの i 番目が、箱に入っていないカプセルか（7 つとも 0）
+function P.gone(flat, i)
+    local k = (i - 1) * 7
+    for j = 1, 7 do
+        if flat[k + j] ~= 0 then return false end
+    end
+    return true
+end
+
+-- flat = { x, y, z, qx, qy, qz, qw, ... } を 54 個ぶん。7 つとも 0 の番号は、箱に入っていないカプセル（out）
 function P.new(flat)
     local st = {
         x = {}, y = {}, z = {}, vx = {}, vy = {}, vz = {}, wx = {}, wy = {}, wz = {},
         qx = {}, qy = {}, qz = {}, qw = {}, idle = {}, awake = {}, out = {},
-        seed = 1, t = 0, pool = {}, n = 0,
+        t = 0, pool = {}, n = 0,
         claw = { tx = G.homeX, ty = G.homeY, tvx = 0.0, tvy = 0.0, x = G.homeX, y = G.homeY, z = G.top, vx = 0.0, vy = 0.0, vz = 0.0,
             a = { G.rest, G.rest, G.rest }, w = { 0.0, 0.0, 0.0 }, load = 0.0 },
     }
@@ -96,7 +100,7 @@ function P.new(flat)
         st.x[i], st.y[i], st.z[i] = flat[k + 1] + 0.0, flat[k + 2] + 0.0, flat[k + 3] + 0.0
         st.qx[i], st.qy[i], st.qz[i], st.qw[i] = flat[k + 4] + 0.0, flat[k + 5] + 0.0, flat[k + 6] + 0.0, flat[k + 7] + 0.0
         st.vx[i], st.vy[i], st.vz[i], st.wx[i], st.wy[i], st.wz[i] = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
-        st.idle[i], st.awake[i], st.out[i] = 0, false, false
+        st.idle[i], st.awake[i], st.out[i] = 0, false, P.gone(flat, i)
     end
     return st
 end
@@ -105,13 +109,17 @@ function P.pack(st)
     local f = {}
     for i = 1, N do
         local k = (i - 1) * 7
-        f[k + 1], f[k + 2], f[k + 3] = st.x[i], st.y[i], st.z[i]
-        f[k + 4], f[k + 5], f[k + 6], f[k + 7] = st.qx[i], st.qy[i], st.qz[i], st.qw[i]
+        if st.out[i] then
+            for j = 1, 7 do f[k + j] = 0.0 end
+        else
+            f[k + 1], f[k + 2], f[k + 3] = st.x[i], st.y[i], st.z[i]
+            f[k + 4], f[k + 5], f[k + 6], f[k + 7] = st.qx[i], st.qy[i], st.qz[i], st.qw[i]
+        end
     end
     return f
 end
 
--- 保存されていた並びが使えるか（数が合い、全部が台の中にあるか）
+-- 保存されていた並びが使えるか（数が合い、入っているカプセルが全部台の中にあるか）
 function P.valid(flat)
     if type(flat) ~= 'table' or #flat ~= N * 7 then return false end
     for i = 1, N do
@@ -120,10 +128,12 @@ function P.valid(flat)
             local v = flat[k + j]
             if type(v) ~= 'number' or v ~= v or v < -2.0 or v > 2.0 then return false end
         end
-        local x, y, z = flat[k + 1], flat[k + 2], flat[k + 3]
-        if x < G.x0 or x > G.x1 or y < G.y0 or y > G.y1 or z < G.floor or z > G.top then return false end
-        local q = flat[k + 4] * flat[k + 4] + flat[k + 5] * flat[k + 5] + flat[k + 6] * flat[k + 6] + flat[k + 7] * flat[k + 7]
-        if q < 0.9 or q > 1.1 then return false end
+        if not P.gone(flat, i) then
+            local x, y, z = flat[k + 1], flat[k + 2], flat[k + 3]
+            if x < G.x0 or x > G.x1 or y < G.y0 or y > G.y1 or z < G.floor or z > G.top then return false end
+            local q = flat[k + 4] * flat[k + 4] + flat[k + 5] * flat[k + 5] + flat[k + 6] * flat[k + 6] + flat[k + 7] * flat[k + 7]
+            if q < 0.9 or q > 1.1 then return false end
+        end
     end
     return true
 end
@@ -147,6 +157,23 @@ function P.load(ints)
         f[i] = v / UNIT
     end
     return P.valid(f) and f or nil
+end
+
+-- できあいの並びから、下にある順に n 個だけ残した並びを作る（上の物を除くだけなので、残りは崩れない）
+function P.stack(flat, n)
+    local order, f = {}, {}
+    for i = 1, N do order[i] = i end
+    table.sort(order, function(a, b)
+        local za, zb = flat[a * 7 - 4], flat[b * 7 - 4]
+        if za ~= zb then return za < zb end
+        return a < b
+    end)
+    for i = 1, N * 7 do f[i] = 0.0 end
+    for q = 1, n do
+        local k = (order[q] - 1) * 7
+        for j = 1, 7 do f[k + j] = flat[k + j] end
+    end
+    return f
 end
 
 local function wake(st, i)
@@ -221,6 +248,15 @@ local function boxHit(st, i, x0, x1, y0, y1, z0, z1)
 end
 
 local W = G.wall
+-- ガラス際の傾斜の向き（内側へ SS、上へ SC）
+local SL = sqrt(G.slopeW * G.slopeW + G.slopeH * G.slopeH)
+local SS, SC = G.slopeH / SL, G.slopeW / SL
+
+-- ガラス際の傾斜との当たり。d = ガラスまでの近さ（傾斜の始まりが 0、ガラスが slopeW）、nx・ny = 内側の向き
+local function slopeHit(st, i, d, nx, ny)
+    local gap = (st.z[i] - G.floor) * SC - d * SS
+    if gap < R + NEAR then touch(st, i, 0, nx * SS, ny * SS, SC, R - gap, MU_WALL, 0.0, 0.0, 0.0) end
+end
 
 -- 爪の曲がり角と先の位置（k 番目の爪・角度 a）
 local function fingerAt(cl, k, a)
@@ -308,6 +344,12 @@ local function collect(st)
             local inChute = xi < G.chuteX and yi < G.chuteY
             local base = inChute and G.chuteEnd or G.floor
             if zi - base < R + NEAR then touch(st, i, 0, 0.0, 0.0, 1.0, R - (zi - base), MU_WALL, 0.0, 0.0, 0.0) end
+            if not inChute and zi < G.floor + G.slopeH + R + NEAR then
+                slopeHit(st, i, G.x0 + G.slopeW - xi, 1.0, 0.0)
+                slopeHit(st, i, xi - G.x1 + G.slopeW, -1.0, 0.0)
+                slopeHit(st, i, G.y0 + G.slopeW - yi, 0.0, 1.0)
+                slopeHit(st, i, yi - G.y1 + G.slopeW, 0.0, -1.0)
+            end
             if xi - G.x0 < R + NEAR then touch(st, i, 0, 1.0, 0.0, 0.0, R - (xi - G.x0), MU_WALL, 0.0, 0.0, 0.0) end
             if G.x1 - xi < R + NEAR then touch(st, i, 0, -1.0, 0.0, 0.0, R - (G.x1 - xi), MU_WALL, 0.0, 0.0, 0.0) end
             if yi - G.y0 < R + NEAR then touch(st, i, 0, 0.0, 1.0, 0.0, R - (yi - G.y0), MU_WALL, 0.0, 0.0, 0.0) end
@@ -538,16 +580,15 @@ function P.aimLoad(t)
     return P.aim({ x = v[1], y = v[2], sx = v[3], sy = v[4], vx = v[5], vy = v[6] })
 end
 
--- 下ろし始める。aim = P.aim の値、grip = 設定、seed = 乱数の種
-function P.start(st, aim, grip, seed)
+-- 下ろし始める。aim = P.aim の値、grip = 設定
+function P.start(st, aim, grip)
     local cl = st.claw
     cl.tx, cl.ty, cl.tvx, cl.tvy = aim.x, aim.y, 0.0, 0.0
     cl.x, cl.y, cl.vx, cl.vy = aim.x + aim.sx, aim.y + aim.sy, aim.vx, aim.vy
     cl.z, cl.vz, cl.load = G.top, 0.0, 0.0
     for k = 1, 3 do cl.a[k], cl.w[k] = G.rest, 0.0 end
-    st.seed = seed
     st.t = 0
-    st.play = { phase = 'open', at = 0, grip = P.Grip[grip] or P.Grip[1], wins = {}, refill = {}, held = false }
+    st.play = { phase = 'open', at = 0, grip = P.Grip[grip] or P.Grip[1], wins = {}, fell = {} }
     st.events = {}
 end
 
@@ -613,34 +654,38 @@ local function script(st)
     return tau, target
 end
 
--- 落とし口に入ったカプセルを数え、底まで落ちたら、同じ中身のカプセルを上から補充する
+-- 落とし口（仕切りの内側）に入り、もう箱へは戻らない物か
+local function inChute(st, i, top)
+    return st.z[i] < top and st.x[i] < G.chuteX and st.y[i] < G.chuteY
+end
+
+local function remove(st, i)
+    st.out[i], st.awake[i], st.idle[i] = true, false, 0
+    st.x[i], st.y[i], st.z[i], st.qx[i], st.qy[i], st.qz[i], st.qw[i] = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+    st.vx[i], st.vy[i], st.vz[i], st.wx[i], st.wy[i], st.wz[i] = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+end
+
+local function win(st, i)
+    local pl = st.play
+    pl.fell[i] = st.t
+    pl.wins[#pl.wins + 1] = i
+    st.events[#st.events + 1] = 'win'
+end
+
+-- 落とし口に入ったカプセルを数え、底まで落ちたら箱から無くす（補充はしない）
 local function chute(st)
     local pl = st.play
     for i = 1, N do
-        if not st.out[i] and st.z[i] < G.floor - 0.10 and st.x[i] < G.chuteX and st.y[i] < G.chuteY then
-            if not pl.refill[i] then
-                pl.refill[i] = st.t
-                pl.wins[#pl.wins + 1] = i
-                st.events[#st.events + 1] = 'win'
-            elseif st.t - pl.refill[i] > 60 then
-                st.out[i] = true
-                st.vx[i], st.vy[i], st.vz[i], st.wx[i], st.wy[i], st.wz[i] = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+        if not st.out[i] and inChute(st, i, G.floor - 0.10) then
+            if not pl.fell[i] then
+                win(st, i)
+            elseif st.t - pl.fell[i] > 60 then
+                remove(st, i)
+                -- 上に載っていた物が浮いたまま眠らないように起こす
+                for j = 1, N do
+                    if not st.out[j] and inChute(st, j, G.wallTop) then wake(st, j) end
+                end
             end
-        end
-    end
-    if pl.phase ~= 'end' or st.t - pl.at < 40 or (st.t - pl.at) % 50 ~= 0 then return end
-    for q = 1, #pl.wins do
-        local i = pl.wins[q]
-        if st.out[i] then
-            st.x[i] = -0.02 + rnd(st) * 0.30
-            st.y[i] = 0.00 + rnd(st) * 0.28
-            st.z[i] = G.top - 0.02
-            st.vx[i], st.vy[i], st.vz[i] = 0.0, 0.0, 0.0
-            st.wx[i], st.wy[i], st.wz[i] = rnd(st) * 6.0 - 3.0, rnd(st) * 6.0 - 3.0, 0.0
-            st.out[i] = false
-            wake(st, i)
-            st.events[#st.events + 1] = 'refill'
-            return
         end
     end
 end
@@ -731,26 +776,19 @@ function P.step(st)
     chute(st)
     st.t = st.t + 1
     if pl.phase ~= 'end' then return true end
-    -- 補充が済み、全部が止まったら終わり
+    -- 全部が止まったら終わり
     local since = st.t - pl.at
-    if since < 60 then return true end
-    local busy = anyAwake(st)
-    if not busy then
-        for q = 1, #pl.wins do
-            if st.out[pl.wins[q]] then busy = true end
-        end
-    end
-    if busy and since < LIMIT then return true end
+    if since < 60 or (anyAwake(st) and since < LIMIT) then return true end
     P.finish(st)
     return false
 end
 
--- 終わりの形に整える。打ち切りで落とし口に残った物・補充を待っている物は、床の上へ戻す
+-- 終わりの形に整える。落とし口に残っている物は取れたことにして、箱から無くす
 function P.finish(st)
     for i = 1, N do
-        if st.out[i] or st.z[i] < G.floor then
-            st.x[i], st.y[i], st.z[i] = 0.10, 0.10, G.floor + R + 0.30
-            st.out[i] = false
+        if not st.out[i] and (st.z[i] < G.floor or inChute(st, i, G.wallTop)) then
+            if not st.play.fell[i] then win(st, i) end
+            remove(st, i)
         end
         st.awake[i], st.idle[i] = false, 0
         st.vx[i], st.vy[i], st.vz[i], st.wx[i], st.wy[i], st.wz[i] = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0

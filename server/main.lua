@@ -34,6 +34,7 @@ end
 --   emptyData()           データカウンターの初期値
 --   init(m)               台の中の状態（m.state）を作る
 --   lamp(m)               周りに見せるランプが点いているか
+--   look(m)               遠くから見える台の姿を表す値（任意。周りの全員に配る。クレーンの残りのカプセルの数など）
 --   publicData(m)         座っていない人にも見せるデータ
 --   adminState(m)         管理者だけに見せる中の状態
 --   onDrop(src)           切断・キャラクターの切り替えのとき（座っていたら精算する）
@@ -109,12 +110,17 @@ function A.newMachine(row)
     return m
 end
 
+local function look(m)
+    local mod = A.games[m.game]
+    return mod.look and mod.look(m) or nil
+end
+
 function A.publicList()
     local list = {}
     for id, m in pairs(A.machines) do
         list[#list + 1] = {
             id = id, game = m.game, x = m.coords.x, y = m.coords.y, z = m.coords.z, h = m.heading,
-            busy = m.seat ~= nil, lamp = A.games[m.game].lamp(m),
+            busy = m.seat ~= nil, lamp = A.games[m.game].lamp(m), look = look(m),
         }
     end
     return list
@@ -125,7 +131,7 @@ function A.broadcastList()
 end
 
 function A.broadcastState(m)
-    TriggerClientEvent('ta-arcade:machineState', -1, m.id, m.seat ~= nil, A.games[m.game].lamp(m))
+    TriggerClientEvent('ta-arcade:machineState', -1, m.id, m.seat ~= nil, A.games[m.game].lamp(m), look(m))
 end
 
 function A.saveMachine(m)

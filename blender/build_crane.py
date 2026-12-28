@@ -238,11 +238,40 @@ def chamber(b):
     fx, fy, tx, ty = -xx, y0, xx, y1
     place = lambda p: Vector((p[0], p[1], fl))
     uvf = lambda p: (u0 + (u1 - u0) * (p[0] - fx) / (tx - fx), v0 + (v1 - v0) * (p[1] - fy) / (ty - fy))
-    # 光る床。左手前は落とし口なので抜く
+    # 光る床。左手前は落とし口なので抜く。ガラス際は、カプセルが爪の届く所まで転がるように、物理計算と同じ傾斜にする
     a, c = CX + WL, CY + WL
-    for (p, q) in (((a, fy), (tx, c)), ((fx, c), (tx, ty))):
-        r = (*uvf(p), *uvf(q))
-        b.grid((p[0], p[1], fl), (q[0] - p[0], 0, 0), (0, q[1] - p[1], 0), 6, 4, r, WEAK, (0, 0, 1))
+    sw, grade = G["slopeW"], G["slopeH"] / G["slopeW"]
+    ix0, ix1, iy0, iy1 = G["x0"] + sw, G["x1"] - sw, G["y0"] + sw, G["y1"] - sw  # 平らな所の端
+    rise = lambda p: max(0.0, ix0 - p[0], p[0] - ix1, iy0 - p[1], p[1] - iy1) * grade
+
+    def patch(pts, n=(0, 0, 1), z=None):
+        q = [Vector((p[0], p[1], fl + (rise(p) if z is None else z[i]))) for i, p in enumerate(pts)]
+        f = b.bm.faces.new([b.bm.verts.new(v) for v in q])
+        f.normal_update()
+        f.material_index = WEAK
+        for lp, p in zip(f.loops, pts):
+            lp[b.uv].uv = uvf(p)
+        if f.normal.dot(Vector(n)) < 0:
+            f.normal_flip()
+
+    for (p, q) in (((a, iy0), (ix1, c)), ((ix0, c), (ix1, iy1))):
+        b.grid((p[0], p[1], fl), (q[0] - p[0], 0, 0), (0, q[1] - p[1], 0), 6, 4, (*uvf(p), *uvf(q)), WEAK, (0, 0, 1))
+    patch([(a, fy), (ix1, fy), (ix1, iy0), (a, iy0)])
+    patch([(ix0, iy1), (ix1, iy1), (ix1, ty), (ix0, ty)])
+    patch([(fx, c), (ix0, c), (ix0, iy1), (fx, iy1)])
+    patch([(ix1, iy0), (tx, iy0), (tx, iy1), (ix1, iy1)])
+    for x, y, ox, oy in ((ix1, iy0, tx, fy), (ix1, iy1, tx, ty), (ix0, iy1, fx, ty)):  # 角は斜めに合わせる
+        k = min(abs(ox - x), abs(oy - y))
+        m = (x + math.copysign(k, ox - x), y + math.copysign(k, oy - y))
+        patch([(x, y), (ox, y), *([(ox, oy)] if abs(oy - y) < abs(ox - x) else []), m])
+        patch([(x, y), (x, oy), *([(ox, oy)] if abs(ox - x) < abs(oy - y) else []), m])
+    # 傾斜の下のすき間をふさぐ（ガラスの外と、落とし口の側から見える）
+    for p, q, n in (((a, fy), (tx, fy), (0, -1, 0)), ((tx, fy), (tx, ty), (1, 0, 0)), ((fx, c), (fx, ty), (-1, 0, 0))):
+        ends = [p, *((ix1, fy) for _ in "1" if n[1]), *(((tx, y) for y in (iy0, iy1)) if n[0] > 0 else ()), *(((fx, iy1),) if n[0] < 0 else ()), q]
+        for e, g in zip(ends, ends[1:]):
+            patch([e, g, g, e], n, (0.0, 0.0, rise(g), rise(e)))
+    patch([(a, fy), (a, iy0), (a, fy)], (-1, 0, 0), (0.0, 0.0, rise((a, fy))))
+    patch([(fx, c), (ix0, c), (fx, c)], (0, -1, 0), (0.0, 0.0, rise((fx, c))))
     # 落とし口の囲いの縁（透明な板は guard。上の縁だけ色つきで光る）
     t = G["wallTop"]
     b.cube((CX - WL, y0, t - 0.005), (CX + WL, CY + WL, t), "led_amber", 0.0015, mat=GLOW)
@@ -401,7 +430,7 @@ def stick(b):
 
 
 # ---------------------------------------------------------------------------
-# カプセル。上半分は透明、下半分は色つき。中身: g = 箱（アイテム）、m = 札束（現金）、e = 空
+# カプセル。上半分は透明、下半分は色つき。中身: g = 箱（アイテム）、m = 札束（現金）
 # ---------------------------------------------------------------------------
 def shell(b, col, seg, ring, r, out, z0=0.0):
     """殻の半球を 2 つ。out = 1 で外の面、-1 で内の面"""
@@ -459,12 +488,17 @@ def capsule(b, col, kind, seg=18, ring=4):
     b.lathe((0, 0, 0), UP, prof, "r%d" % col, seg, FILL)
 
 
-def idle(b):
-    """遠くの台に使う、止まったままの中身（積んだカプセルと、奥で待つ爪）。原点は台と同じ"""
+def heap(b, n):
+    """遠くの台に使う、止まったままのカプセルの山。下にある順に n 個（shared/crane_physics.lua の P.stack と同じ選び方）。原点は台と同じ"""
+    low = sorted(range(int(G["count"])), key=lambda i: (PILE[i * 7 + 2], i))[:n]
     # 殻は並べた順に描かれるので、奥の下から足す（手前から描くと、奥の殻が消える）
-    for i in sorted(range(int(G["count"])), key=lambda i: (-PILE[i * 7 + 1], PILE[i * 7 + 2])):
+    for i in sorted(low, key=lambda i: (-PILE[i * 7 + 1], PILE[i * 7 + 2])):
         x, y, z, qx, qy, qz, qw = PILE[i * 7:i * 7 + 7]
-        b.at(Matrix.Translation((x, y, z)) @ Quaternion((qw, qx, qy, qz)).to_matrix().to_4x4(), lambda: capsule(b, i % 5 + 1, "gme"[i % 3], 10, 2))
+        b.at(Matrix.Translation((x, y, z)) @ Quaternion((qw, qx, qy, qz)).to_matrix().to_4x4(), lambda: capsule(b, i % 5 + 1, "gm"[i % 2], 10, 2))
+
+
+def idle(b):
+    """遠くの台に使う、奥で待つ爪とレバー。原点は台と同じ"""
     x, y = G["homeX"], G["homeY"]
     b.at(Matrix.Translation((0, y, G["rail"])), lambda: bridge(b))
     b.at(Matrix.Translation((x, y, G["rail"])), lambda: trolley(b))
@@ -522,8 +556,10 @@ for i in reversed(range(len(MATS))):
         obs[0].data.materials.pop(index=i)  # 使わない材質を外す。後ろの番号は Blender が詰める
 assert names == [obs[0].data.materials[p.material_index].name for p in obs[0].data.polygons]
 PARTS = [("bridge", bridge), ("trolley", trolley), ("wire", wire), ("hub", hub), ("finger", finger), ("stick", lambda b: b.at(tilt(), lambda: stick(b)))]
-PARTS += [("cap_%s%d" % (k, c), lambda b, k=k, c=c: capsule(b, c, k)) for k in "gme" for c in range(1, 6)]
+PARTS += [("cap_%s%d" % (k, c), lambda b, k=k, c=c: capsule(b, c, k)) for k in "gm" for c in range(1, 6)]
 PARTS += [("window", window), ("guard", guard), ("idle", idle)]
+HEAPS = (7, 20, 34, 50)  # 残りの数との対応は client/crane.lua の setHeap
+PARTS += [("heap_%d" % (k + 1), lambda b, n=n: heap(b, n)) for k, n in enumerate(HEAPS)]
 for nm, fn in PARTS:
     b = B3()
     fn(b)
@@ -553,7 +589,7 @@ for d, n in zip(draws, names):
     d.name = n
 kit.add_leds(draws[0], (0.0, -0.05, 1.68), (1.0, 0.96, 0.92), 1.0, 2.0, LEDS)
 add_bounds(draws[0], [((-HX, FACE, 0.0), (HX, BACK, TOP)), ((-HX, DY, 0.700), (HX, FACE, DZ1))], "METAL_SOLID_MEDIUM")
-common.make_ytyp("ta_crane", draws, {n: 80.0 if n == "ta_crane_machine" else 60.0 if n in ("ta_crane_idle", "ta_crane_window", "ta_crane_guard") else 20.0 for n in names},
+common.make_ytyp("ta_crane", draws, {n: 80.0 if n == "ta_crane_machine" else 60.0 if n in ("ta_crane_idle", "ta_crane_window", "ta_crane_guard") or n.startswith("ta_crane_heap") else 20.0 for n in names},
                  last=("ta_crane_window", "ta_crane_guard"))
 common.export(OUT)
 json.dump(stats, open(os.path.join(OUT if ARGS else HERE, "crane_stats.json"), "w", newline="\n"), indent=1)

@@ -5,7 +5,7 @@ lua54 'yes'
 name 'ta-arcade'
 description 'Arcade games for the town. Slot "NEON SEVENS", pachinko "NOVA DROP", a coin pusher and a physics claw machine "NEON CLAW", all played on the machines in the world, with custom props, admin console and cash betting'
 author 'Tani'
-version '4.1.0'
+version '4.2.0'
 
 ui_page 'html/index.html'
 

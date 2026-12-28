@@ -90,23 +90,23 @@
       empty: () => ({ total: 0, paid: 0, jackpot: 0, mid: 0, small: 0, since: 0, pool: 100, history: [] }),
     },
     crane: {
-      summary: (d) => `取れた ${fmt(d.won)} / ${fmt(d.total)} 回 · ${prizeCount(d) ? `景品 ${fmt(prizeCount(d))} 個` : '景品なし'}`,
-      nums: (d) => [['現在', d.since], ['取れた数', d.won], ['遊んだ回数', d.total], ['景品入り', prizeCount(d)]],
-      graph: { cap: '取れるまでの回数', hot: (h) => h.k !== 'empty', hotLabel: '景品入り', coldLabel: '空', min: 10 },
+      summary: (d) => `取れた ${fmt(d.won)} / ${fmt(d.total)} 回 · ${prizeCount(d) ? `残り ${fmt(prizeCount(d))} 個` : '箱は空'}`,
+      nums: (d) => [['現在', d.since], ['取れた数', d.won], ['遊んだ回数', d.total], ['残り', prizeCount(d)]],
+      graph: { cap: '取れるまでの回数', hot: () => true, hotLabel: '取れた', min: 10 },
       rate: (d) => `取れた割合 <span class="a-num">${d.total > 0 ? (d.won / d.total * 100).toFixed(1) + '%' : '—'}</span>（${fmt(d.won)} / ${fmt(d.total)} 回）　1 回 <span class="a-num">${fmt(d.price)}</span> 円`,
       state: (st) => [
         ['状態', CRANE_PHASE[st.phase] ? dot(true, CRANE_PHASE[st.phase]) : '待機中'],
         ['1 回の料金', `${fmt(st.price)} 円`],
-        ['カプセル', `${fmt(st.count)} 個`],
+        ['残りのカプセル', `${fmt(list(st.prizes).reduce((n, p) => n + p.qty, 0))} 個`],
       ],
-      note: (s) => `アームの握る強さ。6 がいちばん強い。まっすぐ狙えたときに取れる目安は、今の設定${s}で約 ${CRANE_RATE[s - 1]}%。遊んでいる人には見えない。変えるとすぐ次の 1 回から効く`,
+      note: (s) => `アームの握る強さ。6 がいちばん強い。満杯の箱が空になるまでまっすぐ狙い続けたときに取れる割合は、今の設定${s}で平均およそ ${CRANE_RATE[s - 1]}%。遊んでいる人には見えない。変えるとすぐ次の 1 回から効く`,
       section: (m) => prizeHtml(m),
       empty: () => ({ total: 0, won: 0, since: 0, history: [] }),
     },
   };
   const CRANE_PHASE = { paying: '支払い中', move: '狙いを決めている', play: 'アームが動いている' };
-  const CRANE_RATE = [7, 12, 32, 46, 56, 72]; // tests/crane-rate.lua で測った値（ずれ 0〜20mm）
-  const prizeCount = (d) => (d.stock ? d.stock.count - d.stock.empty : 0);
+  const CRANE_RATE = [15, 24, 34, 43, 55, 77]; // tests/crane-rate.lua の drain で測った値（54 個を取り切るまでの平均）
+  const prizeCount = (d) => (d.stock ? d.stock.count : 0);
   const gameOf = (m) => GAMES[m.game] || GAMES.slot;
 
   // =====================================================================
@@ -188,7 +188,7 @@
     return `<div class="a-graph">
       <div class="cap"><span>${G.cap}</span><span class="a-num">${hist.length ? '古い順' : 'まだありません'}</span></div>
       <div class="bars">${bars}</div>
-      <div class="legend"><span><i style="background:var(--a-mark)"></i>${G.hotLabel}</span><span><i style="background:#4a4a50"></i>${G.coldLabel}</span><span><i style="box-shadow:inset 0 0 0 1px var(--a-muted)"></i>現在</span></div>
+      <div class="legend"><span><i style="background:var(--a-mark)"></i>${G.hotLabel}</span>${G.coldLabel ? `<span><i style="background:#4a4a50"></i>${G.coldLabel}</span>` : ''}<span><i style="box-shadow:inset 0 0 0 1px var(--a-muted)"></i>現在</span></div>
     </div>`;
   }
 
@@ -253,7 +253,7 @@ ${G.section ? G.section(m) : ''}
   // クレーンゲームの料金と景品。書きかけは台ごとに A.drafts に持ち、「保存する」で初めて送る
   // （画面は操作のたびに作り直すので、入力欄の中身を頼りにしない）
   // =====================================================================
-  const LIMIT = { price: [0, 9999999], count: [1, 10000], amount: [1, 1000000000], qty: [1, 54] };
+  const LIMIT = { price: [0, 9999999], count: [1, 10000], amount: [1, 1000000000], qty: [0, 54] };
   const list = (v) => (Array.isArray(v) ? v : []); // Lua の空の表は {} で届くことがある
   // 全角の数字や桁区切りも受け付ける。読めなければ null
   function num(v) {
@@ -262,11 +262,12 @@ ${G.section ? G.section(m) : ''}
   }
   const okNum = (f, v) => v !== null && v >= LIMIT[f][0] && v <= LIMIT[f][1];
 
+  // was = 書きかけを作ったときの残りの数。編集している間に取られた分が戻らないよう、サーバーは was からの増減だけを使う
   function draftOf(m) {
     const d = A.drafts[m.id];
     if (d && d.dirty) return d;
     const st = m.state || {};
-    return (A.drafts[m.id] = { dirty: false, price: st.price || 0, prizes: list(st.prizes).map((p) => Object.assign({}, p)) });
+    return (A.drafts[m.id] = { dirty: false, price: st.price || 0, prizes: list(st.prizes).map((p) => Object.assign({}, p, { was: p.qty })) });
   }
   const usedOf = (d) => d.prizes.reduce((n, p) => n + (p.qty || 0), 0);
   const anyDirty = () => A.machines.some((m) => A.drafts[m.id] && A.drafts[m.id].dirty);
@@ -278,7 +279,7 @@ ${G.section ? G.section(m) : ''}
       if (p.kind === 'item' && p.missing) return `「${p.name}」は今のサーバーにありません。変えるか削除してください`;
       if (p.kind === 'item' && !okNum('count', p.count)) return `「${p.label || p.name}」の個数は 1〜${fmt(LIMIT.count[1])} で入れてください`;
       if (p.kind === 'cash' && !okNum('amount', p.amount)) return `現金は 1〜${fmt(LIMIT.amount[1])} 円で入れてください`;
-      if (!okNum('qty', p.qty)) return `カプセルの数は 1〜${max} で入れてください`;
+      if (!okNum('qty', p.qty)) return `カプセルの数は 0〜${max} で入れてください`;
     }
     const over = usedOf(d) - max;
     return over > 0 ? `カプセルが ${over} 個多すぎます（この台は ${max} 個）` : '';
@@ -314,7 +315,7 @@ ${G.section ? G.section(m) : ''}
     const max = m.state.count, used = usedOf(d), err = draftError(d, max);
     return `<div class="sum"><i style="width:${Math.min(100, used / max * 100)}%"></i></div>
       <div class="a-foot">
-        <span class="${err ? 'err' : ''}">${err || (used ? `景品入り <b class="a-num">${used}</b> 個、空 <b class="a-num">${max - used}</b> 個` : `<b class="a-num">${max}</b> 個すべてが空のカプセルになります`)}</span>
+        <span class="${err ? 'err' : ''}">${err || (used ? `箱に入るカプセル <b class="a-num">${used}</b> / ${max} 個` : 'カプセルが 0 個なので、箱は空になります（遊べません）')}</span>
         <span class="a-spacer"></span>
         ${d.dirty ? '<button class="a-btn quiet" data-act="undoPrizes">元に戻す</button>' : ''}
         <button class="a-btn primary" data-act="savePrizes"${d.dirty && !err ? '' : ' disabled'}>${d.dirty ? '保存する' : '保存済み'}</button>
@@ -330,7 +331,7 @@ ${G.section ? G.section(m) : ''}
         <h3>料金と景品</h3>
         <div class="a-price"><span>1 回の料金</span>${field('price', '', d.price, 128)}円</div>
         <div class="a-prizes">
-          ${d.prizes.length ? `<div class="a-prize head"><span></span><span>景品</span><span>1 個の中身</span><span>カプセルの数</span><span></span></div>${d.prizes.map(prizeRow).join('')}` : '<div class="a-empty">景品は入っていません。下のボタンから追加できます。空のままでも遊べます</div>'}
+          ${d.prizes.length ? `<div class="a-prize head"><span></span><span>景品</span><span>1 個の中身</span><span>残りのカプセル</span><span></span></div>${d.prizes.map(prizeRow).join('')}` : '<div class="a-empty">景品が無いので、箱は空です。下のボタンから追加すると、その数だけカプセルが入ります</div>'}
         </div>
         <div class="a-tools">
           <button class="a-btn" data-act="pickItem"${full ? ' disabled' : ''}>${icon('plus')}アイテムを追加</button>
@@ -385,7 +386,7 @@ ${G.section ? G.section(m) : ''}
   function onPrizeAct(act, btn, m) {
     if (!m || m.game !== 'crane') return false;
     const d = draftOf(m), i = +btn.dataset.i;
-    const free = () => Math.max(1, Math.min(3, m.state.count - usedOf(d))); // 足した景品は、まずカプセル 3 個ぶん
+    const free = () => Math.max(0, Math.min(3, m.state.count - usedOf(d))); // 足した景品は、まずカプセル 3 個ぶん
     switch (act) {
       case 'pickItem': openPick(btn.dataset.i === undefined ? null : i); return true;
       case 'pickClose': A.pick = null; render(); return true;
@@ -407,7 +408,7 @@ ${G.section ? G.section(m) : ''}
         if (!p) return true;
         const add = +btn.dataset.v;
         if (add > 0 && usedOf(d) >= m.state.count) { toast(`カプセルは ${m.state.count} 個までです`); return true; }
-        p.qty = Math.max(1, (p.qty || 0) + add);
+        p.qty = Math.max(0, (p.qty || 0) + add);
         touch(d); render();
         return true;
       }
@@ -416,7 +417,7 @@ ${G.section ? G.section(m) : ''}
       case 'undoPrizes': delete A.drafts[m.id]; A.pick = null; A.copy = false; render(); return true;
       case 'copyFrom': {
         const from = A.machines.find((x) => x.id === +btn.dataset.v);
-        if (from) d.prizes = list(from.state && from.state.prizes).map((p) => Object.assign({}, p));
+        if (from) d.prizes = list(from.state && from.state.prizes).map((p) => Object.assign({}, p, { id: undefined, was: undefined }));
         A.copy = false;
         touch(d); render(); toast(`#${from ? from.id : ''} の景品を写しました。「保存する」で決まります`);
         return true;
@@ -431,11 +432,23 @@ ${G.section ? G.section(m) : ''}
   async function savePrizes(m, d) {
     if (saving || draftError(d, m.state.count)) return;
     saving = true;
-    const sent = JSON.stringify([d.price, d.prizes]);
-    const res = await post('admin:cranePrizes', { id: m.id, price: d.price, prizes: d.prizes.map((p) => (p.kind === 'cash' ? { kind: 'cash', amount: p.amount, qty: p.qty } : { kind: 'item', name: p.name, count: p.count, qty: p.qty })) });
+    const sent = JSON.stringify([d.price, d.prizes]), rows = d.prizes.map((p) => ({ p, qty: p.qty }));
+    const res = await post('admin:cranePrizes', { id: m.id, price: d.price, prizes: d.prizes.map((p) => (p.kind === 'cash' ? { id: p.id, was: p.was, kind: 'cash', amount: p.amount, qty: p.qty } : { id: p.id, was: p.was, kind: 'item', name: p.name, count: p.count, qty: p.qty })) });
     saving = false;
     if (res && res.ok) {
-      if (A.drafts[m.id] === d && JSON.stringify([d.price, d.prizes]) === sent) d.dirty = false; // 待つ間に直していたら、書きかけを残す
+      if (A.drafts[m.id] === d) {
+        if (JSON.stringify([d.price, d.prizes]) === sent) delete A.drafts[m.id]; // 保存された行（番号・残りの数）から作り直す
+        else { // 待つ間に直していたら書きかけを残し、行の番号と残りの数だけ合わせる
+          const saved = list(res.row && res.row.state && res.row.state.prizes);
+          rows.forEach(({ p, qty }, k) => {
+            const now = saved[k];
+            if (!now) return;
+            if (p.qty !== null) p.qty = Math.max(0, p.qty + now.qty - qty);
+            p.id = now.id;
+            p.was = now.qty;
+          });
+        }
+      }
       replaceRow(res.row);
       render();
       toast(`#${m.id} の料金と景品を保存しました`);
@@ -789,14 +802,14 @@ ${G.section ? G.section(m) : ''}
         <div class="a-seg num" style="grid-template-columns:repeat(6,1fr)">
           ${[1, 2, 3, 4, 5, 6].map((s) => `<button data-setting="${s}" class="${a.setting === s ? 'on' : ''}">${s}</button>`).join('')}
         </div>
-        <div class="note">まっすぐ狙えたときに取れる目安は約 ${CRANE_RATE[a.setting - 1]}%</div>
+        <div class="note">まっすぐ狙い続けて取れる割合は平均およそ ${CRANE_RATE[a.setting - 1]}%</div>
       </div>
       <div class="grp">
         <button class="a-btn" data-restack="1">${icon('refresh')}カプセルを積み直す</button>
       </div>
       <dl>
         <dt>取れた数</dt><dd>${fmt(d.won)} / ${fmt(d.total)} 回</dd>
-        <dt>景品入りのカプセル</dt><dd>${fmt(prizeCount(d))} 個</dd>
+        <dt>残りのカプセル</dt><dd>${fmt(prizeCount(d))} 個</dd>
       </dl>
       <div class="note">料金と景品は /arcadeadmin で変えられる。G か Esc で閉じて、台に戻る</div>`;
     return true;
@@ -823,9 +836,9 @@ ${G.section ? G.section(m) : ''}
     'admin:craneItems': () => ({ ok: true, items: [['bandage', '包帯'], ['burger', 'ハンバーガー'], ['lockpick', 'ロックピック'], ['phone', 'スマートフォン'], ['repairkit', '修理キット'], ['water', '水']].map(([name, label]) => ({ name, label })) }),
     'admin:cranePrizes': (d) => {
       const m = A.machines.find((x) => x.id === d.id);
-      const prizes = d.prizes.map((p) => Object.assign({ label: ((A.items || []).concat(m.state.prizes).find((x) => x.name === p.name) || {}).label }, p));
-      const empty = m.state.count - prizes.reduce((n, p) => n + p.qty, 0);
-      return { ok: true, row: Object.assign({}, m, { state: Object.assign({}, m.state, { price: d.price, prizes }), data: Object.assign({}, m.data, { price: d.price, stock: { list: [], empty, count: m.state.count } }) }) };
+      const prizes = d.prizes.map((p, i) => Object.assign({ label: ((A.items || []).concat(m.state.prizes).find((x) => x.name === p.name) || {}).label }, p, { id: p.id || 100 + i, was: undefined }));
+      const count = prizes.reduce((n, p) => n + p.qty, 0);
+      return { ok: true, row: Object.assign({}, m, { state: Object.assign({}, m.state, { price: d.price, prizes }), data: Object.assign({}, m.data, { price: d.price, stock: { list: [], count, max: m.state.count } }) }) };
     },
     'admin:craneRestack': (d) => { const m = A.machines.find((x) => x.id === d.id); return m.busy ? { ok: false, reason: '遊んでいる途中なので、終わってから積み直してください' } : { ok: true, row: m }; },
     'admin:refresh': () => ({ machines: A.machines, games: A.games, defaultSetting: 1, unpaid: A.unpaid }),
@@ -840,10 +853,10 @@ ${G.section ? G.section(m) : ''}
       select: Q.has('pachi') ? 8 : Q.has('pusher') ? 12 : Q.has('crane') ? 21 : null,
       machines: [
         { id: 21, game: 'crane', label: 'クレーンゲーム NEON CLAW', x: -1204.0, y: -1565.3, z: 4.6, h: 35, dist: 5.6, setting: 3, busy: false, lamp: false,
-          data: { total: 128, won: 41, since: 3, price: 100000, history: [{ k: 'item', t: 'ハンバーガー ×5', g: 4 }, { k: 'empty', t: '空のカプセル', g: 7 }, { k: 'cash', t: '現金 1,000,000円', g: 2 }, { k: 'item', t: '修理キット ×3', g: 5 }], stock: { list: [], empty: 38, count: 54 } },
-          state: { phase: 'idle', price: 100000, count: 54, maxRows: 20, prizes: [{ kind: 'cash', amount: 1000000, qty: 2 }, { kind: 'item', name: 'repairkit', label: '修理キット', count: 3, qty: 6 }, { kind: 'item', name: 'burger', label: 'ハンバーガー', count: 5, qty: 8 }] } },
+          data: { total: 128, won: 41, since: 3, price: 100000, history: [{ k: 'item', t: 'ハンバーガー ×5', g: 4 }, { k: 'item', t: 'ハンバーガー ×5', g: 7 }, { k: 'cash', t: '現金 1,000,000円', g: 2 }, { k: 'item', t: '修理キット ×3', g: 5 }], stock: { list: [], count: 16, max: 54 } },
+          state: { phase: 'idle', price: 100000, count: 54, maxRows: 20, prizes: [{ id: 1, kind: 'cash', amount: 1000000, qty: 2 }, { id: 2, kind: 'item', name: 'repairkit', label: '修理キット', count: 3, qty: 6 }, { id: 3, kind: 'item', name: 'burger', label: 'ハンバーガー', count: 5, qty: 8 }] } },
         { id: 22, game: 'crane', label: 'クレーンゲーム NEON CLAW', x: -1204.7, y: -1566.0, z: 4.6, h: 35, dist: 6.4, setting: 1, busy: true, seatName: '高橋 次郎', lamp: false,
-          data: { total: 0, won: 0, since: 0, price: 50000, history: [], stock: { list: [], empty: 54, count: 54 } },
+          data: { total: 0, won: 0, since: 0, price: 50000, history: [], stock: { list: [], count: 0, max: 54 } },
           state: { phase: 'move', price: 50000, count: 54, maxRows: 20, prizes: {} } },
         { id: 8, game: 'pachi', label: 'パチンコ NOVA DROP', x: -1202.0, y: -1563.8, z: 4.6, h: 35, dist: 4.5, setting: 3, busy: true, seatName: '佐藤 花子', lamp: true,
           data: { total: 2210, kakuhen: 7, normal: 5, since: 64, history: [{ t: 'kakuhen', g: 31, r: 10 }, { t: 'kakuhen', g: 12, r: 4 }, { t: 'normal', g: 402, r: 4 }, { t: 'kakuhen', g: 88, r: 4 }, { t: 'normal', g: 251, r: 10 }, { t: 'kakuhen', g: 143, r: 4 }] },

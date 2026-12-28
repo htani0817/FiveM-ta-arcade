@@ -212,7 +212,8 @@ function W.client(src, frameMs, files)
   me.AC = AC
   function me.spawn(id, heading)
     local s = Arcade.machines[id]
-    local m = { id = id, game = s.game, coords = s.coords, heading = heading or 30.0, obj = env.CreateObjectNoOffset('machine') }
+    local look = Arcade.games[s.game].look -- 本物は client/main.lua が台の一覧から入れる
+    local m = { id = id, game = s.game, look = look and look(s) or nil, coords = s.coords, heading = heading or 30.0, obj = env.CreateObjectNoOffset('machine') }
     AC.machines[id] = m
     CreateThread(function() if AC.games[m.game].onSpawn then AC.games[m.game].onSpawn(m) end end)
     return m
